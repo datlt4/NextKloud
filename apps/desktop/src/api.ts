@@ -601,6 +601,20 @@ export const api = {
   async toggleBookmark(path: string) {
     return (await req("/api/bookmarks", { method: "POST", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<string[]>;
   },
+  /** TTS tự động: thư mục theo dõi + tiến độ tạo mp3 theo từng đoạn. */
+  async ttsAuto() {
+    return (await req("/api/tts/auto")).json() as Promise<TtsAutoStatus>;
+  },
+  async ttsAutoAdd(path: string) {
+    return (await req("/api/tts/auto", { method: "POST", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<TtsAutoStatus>;
+  },
+  async ttsAutoRemove(path: string) {
+    return (await req("/api/tts/auto", { method: "DELETE", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<TtsAutoStatus>;
+  },
+  /** Báo file md đang/thôi ở chế độ sửa: đang sửa thì TTS tự động chờ. */
+  async ttsEditing(path: string, on: boolean) {
+    await req("/api/tts/editing", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, on }) });
+  },
   /** Task có hạn trong [from, to) epoch giây, gồm cả task đã xong (lịch tuần). */
   async tasksRange(from: number, to: number) {
     return (await req(`/api/tasks?view=range&from=${from}&to=${to}`)).json() as Promise<TaskItem[]>;
@@ -843,6 +857,12 @@ export function hashText(s: string): string {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(16);
+}
+
+export interface TtsAutoStatus {
+  watches: { path: string; files: number; scanning: number; editing: number; total: number; done: number }[];
+  /** [file đang tạo, đoạn thứ mấy] */
+  current: [string, number] | null;
 }
 
 const audioCache = new Map<string, string>();

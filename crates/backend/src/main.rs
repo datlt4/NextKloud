@@ -199,6 +199,9 @@ async fn main() {
         vaults: Default::default(),
     };
 
+    // TTS tự động cho các thư mục user chọn (tạo sẵn mp3 từng đoạn md)
+    nextkloud_backend::ttsauto::spawn(state.clone());
+
     let web_dir = std::env::var("NEXTKLOUD_WEB").ok().filter(|d| !d.is_empty()).map(PathBuf::from);
     if let Some(ref d) = web_dir {
         tracing::info!("serving web from {}", d.display());

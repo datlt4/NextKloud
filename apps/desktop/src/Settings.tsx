@@ -10,14 +10,16 @@ import UsersAdmin from "./UsersAdmin";
 import { installUpdate, restartApp, checkUpdate, updateState } from "./updater";
 import { GitPanel } from "./gitsync";
 import { FolderSyncPanel } from "./foldersync";
+import { TtsAutoPanel } from "./ttsauto";
 
-export type SettingsTab = "profile" | "security" | "look" | "git" | "sync" | "users" | "system";
+export type SettingsTab = "profile" | "security" | "look" | "git" | "tts" | "sync" | "users" | "system";
 
 const TABS: { id: SettingsTab; icon: string; admin?: boolean; desktop?: boolean }[] = [
   { id: "profile", icon: "user" },
   { id: "security", icon: "key" },
   { id: "look", icon: "palette" },
   { id: "git", icon: "code" },
+  { id: "tts", icon: "listen" },
   { id: "sync", icon: "cloud", desktop: true },
   { id: "users", icon: "users", admin: true },
   { id: "system", icon: "server", admin: true },
@@ -70,6 +72,9 @@ export default function Settings(props: {
         </Show>
         <Show when={props.tab === "git"}>
           <GitPanel onOpen={props.onOpen} onError={props.onError} />
+        </Show>
+        <Show when={props.tab === "tts"}>
+          <TtsAutoPanel onOpen={props.onOpen} onError={props.onError} />
         </Show>
         <Show when={props.tab === "sync" && isTauri()}>
           <FolderSyncPanel onOpen={props.onOpen} />

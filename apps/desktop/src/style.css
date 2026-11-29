@@ -339,6 +339,18 @@ a.btn { text-decoration: none; color: inherit; }
 .repo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 12px 0 0; }
 .repo-meta .link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); font-weight: 600; }
 .repo-meta .link:hover { text-decoration: underline; }
+/* TTS tự động */
+.tts-add { display: flex; gap: 8px; margin-top: 12px; }
+.tts-add input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; background: var(--input); border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
+.tts-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tts-add .btn { height: 40px; flex-shrink: 0; }
+.tts-head { display: flex; align-items: center; gap: 10px; }
+.tts-head .link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tts-pct { font-variant-numeric: tabular-nums; }
+.tts-bar { height: 6px; border-radius: 3px; background: var(--line); margin: 10px 0 8px; overflow: hidden; }
+.tts-bar > div { height: 100%; background: var(--accent); transition: width .4s; }
+.tts-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.tts-cur { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .repo .err.sm { margin: 10px 0 0; font-size: 12px; word-break: break-word; }
 .keybox { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--hover); }

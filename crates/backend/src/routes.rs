@@ -150,6 +150,8 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tts/voices", get(crate::tts::voices))
         .route("/api/tts/detect", get(crate::tts::detect))
         .route("/api/tts/synthesize", post(crate::tts::synthesize))
+        .route("/api/tts/auto", get(crate::ttsauto::status).post(crate::ttsauto::add).delete(crate::ttsauto::remove))
+        .route("/api/tts/editing", post(crate::ttsauto::editing))
         .route("/api/zip/list", get(crate::zip::list))
         .route("/api/zip/download", get(crate::zip::download_dir))
         .route("/api/zip/file", get(crate::zip::extract))

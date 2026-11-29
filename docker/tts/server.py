@@ -126,6 +126,214 @@ def strip_md(t: str) -> str:
     t = re.sub(r"[#>*_\-~]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 
+# ── Chia md thành đoạn đọc giống frontend (MarkdownView `blocks()` + `stripForSpeech`) ──
+# Để TTS tự động (backend) tạo đúng mp3 mà trình duyệt sẽ xin khi bấm nghe/tải trước.
+_FM = re.compile(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n?")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_ATX = re.compile(r"^ {0,3}(#{1,6})(?=[ \t]|$)(.*)$")
+_HR = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
+_QUOTE = re.compile(r"^ {0,3}>")
+_LIST = re.compile(r"^( {0,3})([*+-]|\d{1,9}[.)])([ \t]+|$)")
+_LIST_INT = re.compile(r"^ {0,3}(?:[*+-]|1[.)])[ \t]+\S")  # list chen ngang paragraph được
+_HTML_TAGS = ("address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt"
+              "|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main"
+              "|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th"
+              "|thead|title|tr|track|ul")
+# html block loại 1-6 (chen ngang paragraph được) và loại 7 (thẻ đứng riêng 1 dòng, không chen paragraph)
+_HTML = re.compile(r"^ {0,3}(?:<(?:script|pre|style|textarea)(?:[\s>]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|</?(?:" + _HTML_TAGS + r")(?:[\s/>]|$))", re.I)
+_HTML7 = re.compile(r"^ {0,3}(?:<[A-Za-z][\w-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\s*/?>|</[A-Za-z][\w-]*\s*>)\s*$")
+_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+_TSEP = re.compile(r"^ {0,3}\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
+_MATH_ONLY = re.compile(r"^\s*\$[^$]+\$\s*$")
+_IMG_ONLY = re.compile(r"^\s*(?:(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]*\))\s*)+$")
+_CALLOUT = re.compile(r"^\s*>\s*\[!([\w-]+)\]([+-]?)[ \t]*(.*)$")
+
+
+def _strip_md_fe(s: str) -> str:
+    """stripMd của frontend (blockquote thường)."""
+    s = re.sub(r"!\[\[[^\]]*\]\]", " ", s)
+    s = re.sub(r"\[\[([^\]|#\]]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]", lambda m: m.group(2) if m.group(2) is not None else m.group(1), s)
+    return re.sub(r"^[>\s#]*", "", s).strip()
+
+
+def strip_for_speech(t: str) -> str:
+    t = re.sub(r"\$\$[\s\S]*?\$\$", " ", t)
+    t = re.sub(r"\$[^$\n]+\$", " ", t)
+    t = re.sub(r"!\[\[[^\]]*\]\]", " ", t)
+    t = re.sub(r"(^|\s)\^[A-Za-z0-9-]+\s*$", r"\1", t, flags=re.M)
+    return re.sub(r"\[\[([^\]|#\]]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]", lambda m: m.group(2) if m.group(2) is not None else m.group(1), t)
+
+
+def _table_at(lines: list[str], i: int) -> bool:
+    return "|" in lines[i] and i + 1 < len(lines) and bool(_TSEP.match(lines[i + 1])) and "-" in lines[i + 1]
+
+
+def _starts_block(lines: list[str], i: int) -> bool:
+    l = lines[i]
+    return bool(_FENCE.match(l) or _ATX.match(l) or _HR.match(l) or _QUOTE.match(l) or _HTML.match(l)
+                or _LIST_INT.match(l) or l.lstrip().startswith("$$") or _table_at(lines, i))
+
+
+def md_blocks(md: str) -> list[str]:
+    """Text các block "speak" (chưa strip_for_speech), đúng thứ tự."""
+    md = md.replace("\r\n", "\n").replace("\r", "\n")
+    m = _FM.match(md)
+    if m:
+        md = md[m.end():]
+    lines = md.split("\n")
+    out: list[str] = []
+    i, n = 0, len(lines)
+    blank = lambda s: not s.strip()
+    while i < n:
+        l = lines[i]
+        if blank(l):
+            i += 1
+            continue
+        f = _FENCE.match(l)
+        if f:
+            ch, ln = f.group(1)[0], len(f.group(1))
+            i += 1
+            while i < n and not re.match(r"^ {0,3}" + re.escape(ch) + "{" + str(ln) + r",}[ \t]*$", lines[i]):
+                i += 1
+            i += 1
+            continue
+        if l.startswith("$$"):
+            mm = re.match(r"^\$\$([\s\S]+?)\$\$[^\n]*(?:\n|$)", "\n".join(lines[i:]))
+            if mm:
+                i += mm.group(0).count("\n") + (0 if mm.group(0).endswith("\n") else 1)
+                continue
+        if l.startswith("    ") or l.startswith("\t"):
+            while i < n and (blank(lines[i]) or lines[i].startswith("    ") or lines[i].startswith("\t")):
+                i += 1
+            continue
+        h = _ATX.match(l)
+        if h:
+            txt = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", h.group(2)).strip()
+            if txt:
+                out.append(txt)
+            i += 1
+            continue
+        if _HR.match(l):
+            i += 1
+            continue
+        if _QUOTE.match(l):
+            raw = [l]
+            i += 1
+            while i < n and not blank(lines[i]) and (_QUOTE.match(lines[i]) or not _starts_block(lines, i)):
+                raw.append(lines[i])
+                i += 1
+            c = _CALLOUT.match(raw[0])
+            if c:
+                typ = c.group(1).lower()
+                title = c.group(3).strip() or typ[:1].upper() + typ[1:]
+                body = "\n".join(re.sub(r"^\s*> ?", "", x) for x in raw[1:])
+                out.append(f"{title}. {body}")
+            else:
+                out.append(_strip_md_fe("\n".join(raw)))
+            continue
+        lm = _LIST.match(l)
+        if lm:
+            i = _list_items(lines, i, out)
+            continue
+        if _table_at(lines, i):
+            while i < n and not blank(lines[i]):
+                i += 1
+            continue
+        if _HTML.match(l) or _HTML7.match(l):
+            i = _html_end(lines, i)
+            continue
+        if re.match(r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*\S", l):
+            i += 1  # định nghĩa link [x]: url (không hiển thị)
+            continue
+        # paragraph (+ setext heading)
+        para = [l]
+        i += 1
+        while i < n and not blank(lines[i]):
+            if _SETEXT.match(lines[i]):
+                i += 1
+                break
+            if _starts_block(lines, i):
+                break
+            para.append(lines[i])
+            i += 1
+        raw = "\n".join(para)
+        if _MATH_ONLY.match(raw) or _IMG_ONLY.match(raw):
+            continue
+        out.append("\n".join(x.strip() for x in para).strip())
+    return out
+
+
+def _html_end(lines: list[str], i: int) -> int:
+    """Dòng sau html block (CommonMark: loại 1-5 tới thẻ đóng, còn lại tới dòng trống)."""
+    l, n = lines[i], len(lines)
+    for start, end in ((r"<(?:script|pre|style|textarea)", r"</(?:script|pre|style|textarea)>"), (r"<!--", r"-->"),
+                       (r"<\?", r"\?>"), (r"<!\[CDATA\[", r"\]\]>"), (r"<![A-Za-z]", r">")):
+        if re.match(r"^ {0,3}" + start, l, re.I):
+            while i < n and not re.search(end, lines[i], re.I):
+                i += 1
+            return i + 1
+    while i < n and lines[i].strip():
+        i += 1
+    return i
+
+
+def _list_items(lines: list[str], i: int, out: list[str]) -> int:
+    """Mỗi item 1 block (text gồm cả dòng tiếp + list con, bỏ thụt lề). Trả về dòng sau list."""
+    n = len(lines)
+    blank = lambda s: not s.strip()
+    while i < n:
+        m = _LIST.match(lines[i])
+        if not m:
+            break
+        ind = len(m.group(1)) + len(m.group(2)) + max(1, min(len(m.group(3).expandtabs(4)), 4) if m.group(3) else 1)
+        first = lines[i][m.end():]
+        body = [first]
+        i += 1
+        while i < n:
+            l = lines[i]
+            if blank(l):
+                # dòng trống: item còn tiếp nếu dòng kế thụt đủ sâu
+                j = i
+                while j < n and blank(lines[j]):
+                    j += 1
+                if j < n and len(lines[j]) - len(lines[j].lstrip(" ")) >= ind:
+                    body.extend([""] * (j - i))
+                    i = j
+                    continue
+                break
+            sp = len(l) - len(l.lstrip(" "))
+            if sp >= ind:
+                body.append(l[ind:])
+            elif _LIST.match(l) or _FENCE.match(l) or _ATX.match(l) or _HR.match(l) or _QUOTE.match(l) or _HTML.match(l):
+                # trong list, $$ và bảng không cắt item (marked coi là dòng nối tiếp)
+                break
+            else:
+                body.append(l.strip())  # lazy continuation
+            i += 1
+        txt = "\n".join(body).strip("\n")
+        txt = re.sub(r"^\[[ xX]\] +", "", txt)
+        out.append(txt)
+        # dòng trống giữa các item cùng list
+        j = i
+        while j < n and blank(lines[j]):
+            j += 1
+        if j < n and _LIST.match(lines[j]) and len(_LIST.match(lines[j]).group(1)) < ind:
+            i = j
+            continue
+        break
+    return i
+
+
+def md_paragraphs(md: str) -> list[str]:
+    """Đoạn sẽ gửi TTS (như frontend), bỏ đoạn rỗng sau khi strip."""
+    res = []
+    for b in md_blocks(md):
+        t = strip_for_speech(b)
+        if t.strip() and strip_md(t):
+            res.append(t)
+    return res
+
+
 # Google Translate TTS (miễn phí, không key): dự phòng khi edge-tts bị throttle.
 # Endpoint công khai của web translate.google.com, cần User-Agent trình duyệt.
 GTTS_UA = (
@@ -321,6 +529,45 @@ class SynthBody(BaseModel):
     # "auto" (mặc định): tiếng Việt -> VienEU trước, rớt mới edge/google; engine khác -> edge rồi google.
     # "vieneu" | "edge" | "google": ép dùng đúng 1 engine.
     provider: str = "auto"
+
+
+def cache_key(text: str, lang: str) -> str:
+    """Tên file cache (không đuôi) mà /synthesize provider auto sẽ dùng cho đoạn đã strip_md."""
+    if lang == "vi":
+        return hashlib.sha256(f"vieneu|{VIENEU_VOICE}|{text}".encode()).hexdigest()
+    return hashlib.sha256(f"{VOICES[lang]}|{DEFAULT_RATE}|{text}|".encode()).hexdigest()
+
+
+def _cached(key: str) -> bool:
+    p = os.path.join(DATA, f"{key}.mp3")
+    return os.path.exists(p) and os.path.getsize(p) > 0
+
+
+class PlanBody(BaseModel):
+    md: str
+
+
+@app.post("/plan")
+def plan(b: PlanBody):
+    """TTS tự động: md -> các đoạn frontend sẽ đọc + key cache + đã có mp3 chưa.
+    Tiếng Việt chỉ tính xong khi có bản VienEU (bản edge dự phòng thì tạo lại sau)."""
+    out = []
+    for t in md_paragraphs(b.md):
+        s = strip_md(t)
+        if len(s) > 5000:
+            continue
+        k = cache_key(s, detect_lang(s))
+        out.append({"text": t, "key": k, "done": _cached(k)})
+    return {"paras": out}
+
+
+class CachedBody(BaseModel):
+    keys: list[str]
+
+
+@app.post("/cached")
+def cached(b: CachedBody):
+    return {"done": [bool(re.fullmatch(r"[0-9a-f]{64}", k)) and _cached(k) for k in b.keys]}
 
 
 @app.get("/health")

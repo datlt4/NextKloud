@@ -537,6 +537,18 @@ export default function MarkdownView(props: {
     props.path;
     setEditing(false);
   });
+  // TTS tự động không tạo cho file đang sửa: báo nhịp 30s, thoát sửa (lưu/huỷ/đóng) thì báo xong
+  createEffect(() => {
+    if (props.pub || !editing()) return;
+    const p = props.path;
+    const beat = () => void api.ttsEditing(p, true).catch(() => {});
+    beat();
+    const id = setInterval(beat, 30_000);
+    onCleanup(() => {
+      clearInterval(id);
+      void api.ttsEditing(p, false).catch(() => {});
+    });
+  });
   // --- backlinks: file nào nhắc tới file này
   const [links] = createResource(() => !props.pub && props.path, (p) => api.backlinks(p).catch((): Backlink[] => []));
   const [outline] = createResource(() => !props.pub && props.path, vaultOutline);

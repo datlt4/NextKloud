@@ -23,6 +23,7 @@ pub mod shares;
 pub mod state;
 pub mod thumb;
 pub mod tts;
+pub mod ttsauto;
 pub mod users;
 pub mod versions;
 pub mod zip;

@@ -1,7 +1,7 @@
 # NextKloud — Handoff (chi tiết)
 
 Tài liệu bàn giao cho agent kế tiếp (review hoặc tiếp quản). Đọc hết file này trước khi sửa code.
-Cập nhật: 2026-11-27 · version 0.1.70 · việc còn lại tổng hợp ở mục 9.0 (bảng "Còn lại 26/11").
+Cập nhật: 2026-11-30 · version 0.1.71 · việc còn lại tổng hợp ở mục 9.0 (bảng "Còn lại 26/11").
 
 > Repo **public**. Không ghi secret, mật khẩu, nội dung file hay nội dung card Kanban của người dùng vào repo (kể cả trong tài liệu này).
 
@@ -9,6 +9,13 @@ Cập nhật: 2026-11-27 · version 0.1.70 · việc còn lại tổng hợp ở
 - **Link công khai dùng chính giao diện duyệt file** (bỏ trang `PublicPage` riêng): `#/s/<token>[/f/<dir>|/o/<file>]`. `PublicGate` (share.tsx) chỉ kiểm tra link + hỏi mật khẩu; mở được thì `App` bật `api.setPubLink` -> `files/search/readText/readBlob/exists/streamUrl/thumbUrl/officeConfig/directDownloadUrl/zipPickUrl` đi qua `/api/s/:token/*`, path **tương đối so với gốc link**. Chế độ link (`pub()`): ẩn upload/tạo/sửa/xoá/di chuyển/chia sẻ/ghim, sidebar chỉ còn gốc link + "Đăng nhập"/"File của tôi"; md/pdf không ghi chú/bookmark/sửa/backlink; nghe đọc (đọc cả bài, tải trước) không cần đăng nhập qua `POST /api/s/:token/tts` (cache mp3 server chung với user); drawio/excalidraw chỉ xem; zip -> tải.
 - **Backend** (`shares.rs`): `link_list` có sort/phân trang, trả path tương đối (link 1 file -> 1 dòng); `GET /api/s/:token/search`; `link_zip` = `?prefix=` + `?p=` lặp, dùng chung `zip::collect` với `/api/zip/download?path=&p=` (tải nhiều mục cho user thường). `scope_path` chặn vượt phạm vi.
 - **User thường**: thanh chọn có "Tải xuống" (1 file tải thẳng, nhiều mục -> zip), nút "Tải tất cả (zip)" khi đang trong thư mục, nút ghim/bỏ ghim thư mục hiện tại, mobile 1 nút chuyển list/grid.
+
+## TTS tự động cho thư mục (0.1.71, 30/11)
+- **Cài đặt > TTS tự động** (`ttsauto.tsx`): thêm/bỏ thư mục, tiến độ theo **đoạn** (done/total, % 1 số thập phân), số file, file đang quét/đang sửa, file + đoạn đang tạo. Poll 3s.
+- **Backend** (`ttsauto.rs`, bảng `tts_watch` migration 0019): 1 worker nền; đọc md từ `file_text` (đã theo kịp upload/sửa/xoá/di chuyển) -> `POST <tts>/plan` chia đoạn + key cache -> tạo lần lượt từng đoạn chưa có (`/synthesize`, timeout 600s) rồi xác nhận bằng `/cached`. Refresh 30s khi đang chạy, ngủ ≤60s khi hết việc (thêm thư mục/thôi sửa thì đánh thức). Lỗi 3 lần liền -> nghỉ 10 phút; đoạn hỏng thử lại sau 10 phút. 6 giờ kiểm lại toàn bộ (cache mp3 có LRU).
+- **Đang sửa:** `MarkdownView` báo `POST /api/tts/editing {path,on}` mỗi 30s khi ở chế độ sửa, `on:false` khi lưu/huỷ; worker bỏ qua file có nhịp < 90s.
+- **Service TTS** (`server.py`): `md_paragraphs()` chép logic `blocks()` + `stripForSpeech` của frontend (khớp marked 99.8–99.98% số đoạn trên ~3000 file md thử); `cache_key()` = đúng tên file mà `/synthesize` auto dùng (vi -> key VienEU, khác -> edge). Tiếng Việt chỉ tính xong khi có bản VienEU. Sửa `blocks()` ở frontend thì phải sửa `md_paragraphs()` theo.
+- **Giới hạn:** chỉ thư mục của chính mình (không theo dõi thư mục được chia sẻ); đổi tên thư mục đang theo dõi thì phải thêm lại; VienEU CPU ~2x thời gian thực nên vault lớn mất nhiều ngày.
 
 ## TTS tiếng Việt VienEU (0.1.68–0.1.69, đã deploy 28/11)
 - **Mục tiêu:** tiếng Việt đọc bằng adapter VienEU trên mini PC (giọng Ngọc Huyền) thay edge-tts/Google; giữ edge+google làm backup khi VienEU không chạy.
