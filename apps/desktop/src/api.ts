@@ -611,6 +611,18 @@ export const api = {
   async ttsAutoRemove(path: string) {
     return (await req("/api/tts/auto", { method: "DELETE", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<TtsAutoStatus>;
   },
+  /** Tạm dừng / tiếp tục job của 1 thư mục. */
+  async ttsAutoPause(path: string, paused: boolean) {
+    return (await req("/api/tts/auto/pause", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, paused }) })).json() as Promise<TtsAutoStatus>;
+  },
+  /** Đổi engine của 1 thư mục (nên gọi khi đang pause). */
+  async ttsAutoEngine(path: string, engine: string) {
+    return (await req("/api/tts/auto/engine", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, engine }) })).json() as Promise<TtsAutoStatus>;
+  },
+  /** Đổi engine mặc định chung. */
+  async ttsAutoDefault(engine: string) {
+    return (await req("/api/tts/auto/default", { method: "POST", headers: JSON_H, body: JSON.stringify({ engine }) })).json() as Promise<TtsAutoStatus>;
+  },
   /** Báo file md đang/thôi ở chế độ sửa: đang sửa thì TTS tự động chờ. */
   async ttsEditing(path: string, on: boolean) {
     await req("/api/tts/editing", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, on }) });
@@ -860,9 +872,10 @@ export function hashText(s: string): string {
 }
 
 export interface TtsAutoStatus {
-  watches: { path: string; files: number; scanning: number; editing: number; total: number; done: number }[];
+  watches: { path: string; files: number; scanning: number; editing: number; total: number; done: number; paused: boolean; engine: string }[];
   /** [file đang tạo, đoạn thứ mấy] */
   current: [string, number] | null;
+  defaultEngine: string;
 }
 
 const audioCache = new Map<string, string>();

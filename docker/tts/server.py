@@ -531,9 +531,13 @@ class SynthBody(BaseModel):
     provider: str = "auto"
 
 
-def cache_key(text: str, lang: str) -> str:
-    """Tên file cache (không đuôi) mà /synthesize provider auto sẽ dùng cho đoạn đã strip_md."""
+def cache_key(text: str, lang: str, engine: str = "auto") -> str:
+    """Tên file cache (không đuôi) mà /synthesize sẽ dùng cho đoạn đã strip_md.
+    engine chỉ áp cho đoạn tiếng Việt (vieneu = ép VienEU, edge = ép edge);
+    đoạn ngôn ngữ khác luôn theo auto (edge)."""
     if lang == "vi":
+        if engine == "edge":
+            return hashlib.sha256(f"{VOICES['vi']}|{DEFAULT_RATE}|{text}|edge".encode()).hexdigest()
         return hashlib.sha256(f"vieneu|{VIENEU_VOICE}|{text}".encode()).hexdigest()
     return hashlib.sha256(f"{VOICES[lang]}|{DEFAULT_RATE}|{text}|".encode()).hexdigest()
 
@@ -545,19 +549,25 @@ def _cached(key: str) -> bool:
 
 class PlanBody(BaseModel):
     md: str
+    # engine của thư mục chứa file (vieneu|edge): chỉ áp cho đoạn tiếng Việt
+    # để key khớp đúng bản mp3 mà worker sẽ tạo; đoạn khác giữ auto.
+    engine: str = "auto"
 
 
 @app.post("/plan")
 def plan(b: PlanBody):
     """TTS tự động: md -> các đoạn frontend sẽ đọc + key cache + đã có mp3 chưa.
-    Tiếng Việt chỉ tính xong khi có bản VienEU (bản edge dự phòng thì tạo lại sau)."""
+    Tiếng Việt chỉ tính xong khi có đúng bản mp3 của engine đang dùng."""
+    eng = (b.engine or "auto").lower()
+    if eng not in ("vieneu", "edge"):
+        eng = "auto"
     out = []
     for t in md_paragraphs(b.md):
         s = strip_md(t)
         if len(s) > 5000:
             continue
-        k = cache_key(s, detect_lang(s))
-        out.append({"text": t, "key": k, "done": _cached(k)})
+        lang = detect_lang(s)
+        out.append({"text": t, "key": cache_key(s, lang, eng), "done": _cached(cache_key(s, lang, eng)), "lang": lang})
     return {"paras": out}
 
 
