@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod bookmarks;
 pub mod config;
+pub mod dedup;
 pub mod deck;
 pub mod events;
 pub mod file_handlers;

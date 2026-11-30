@@ -1,11 +1,11 @@
-"""NextKloud TTS: edge-tts (giọng Microsoft, miễn phí) + detect ngôn ngữ bằng LibreTranslate.
+"""NextKloud TTS: VienEU (tiếng Việt, giọng Ngọc Huyền) + edge-tts (Microsoft), google dự phòng.
 
-POST /synthesize {"text": "...", "voice"?: "vi-VN-HoaiMyNeural", "rate"?: "+0%", "provider"?: "auto"}
-  -> mp3 (cache theo hash). Không truyền voice = tự detect EN/VI/ZH.
-  provider "auto" (mặc định): tiếng Việt -> VienEU (VIENEU_URL, giọng Ngọc Huyền),
-    engine khác -> edge-tts trước, google khi edge lỗi/throttle.
-  provider "vieneu" | "edge" | "google": ép dùng đúng 1 engine.
-GET  /detect?q=...     -> {"language": "vi", "confidence": 0.9}
+POST /synthesize {"text": "...", "voice"?: "vi-VN-HoaiMyNeural", "rate"?: "+0%", "provider"?: "vieneu", "reuse"?: true}
+  -> mp3 (cache theo hash nội dung). Không truyền voice = tự nhận EN/VI/ZH.
+  provider "vieneu" (= "auto", mặc định) | "edge": engine ưu tiên cho tiếng Việt; ngôn ngữ khác luôn edge.
+    VienEU lỗi -> rớt edge; edge lỗi -> google và ngược lại ("google": google trước).
+  reuse (mặc định true): đoạn đã có mp3 của engine kia thì trả luôn, không tạo lại.
+GET  /detect?q=...     -> {"language": "vi"}
 GET  /voices           -> map ngôn ngữ -> voice mặc định
 GET  /health           -> {"status": "ok"}
 """
@@ -23,7 +23,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-LIBRE = os.environ.get("LIBRETRANSLATE_URL", "http://host.docker.internal:8015")
 DATA = os.environ.get("TTS_DATA", "/data")
 DEFAULT_RATE = os.environ.get("TTS_RATE", "+0%")
 # Adapter VienEU (Gradio) trên mini PC: trong stack nextkloud gọi qua tên service,
@@ -66,17 +65,11 @@ def _note_new() -> None:
         _new_since_prune = 0
         prune_cache()
 
-# Giọng Neural mặc định cho 3 ngôn ngữ yêu cầu + giọng dự phòng (Microsoft
-# thỉnh thoảng không trả audio với vài cụm từ — thử giọng khác thường qua được).
+# Giọng Neural mặc định cho 3 ngôn ngữ (edge hỏng thì sang Google Translate TTS).
 VOICES = {
     "en": "en-US-AriaNeural",
     "vi": "vi-VN-HoaiMyNeural",
     "zh": "zh-CN-XiaoxiaoNeural",
-}
-FALLBACK_VOICES = {
-    "en": "en-US-GuyNeural",
-    "vi": "vi-VN-NamMinhNeural",
-    "zh": "zh-CN-YunjianNeural",
 }
 
 app = FastAPI()
@@ -87,21 +80,8 @@ app.add_middleware(
 
 
 def detect_lang(text: str) -> str:
-    """LibreTranslate trước, heuristic fallback (offline-safe)."""
-    try:
-        req = urllib.request.Request(
-            LIBRE + "/detect",
-            data=json.dumps({"q": text[:500]}).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        r = json.load(urllib.request.urlopen(req, timeout=10))
-        if r and r[0].get("language"):
-            lang = r[0]["language"].lower()
-            if lang.startswith("zh"):
-                return "zh"
-            return lang if lang in VOICES else "en"
-    except Exception:
-        pass
+    """Nhận EN/VI/ZH theo ký tự (không gọi LibreTranslate: nó treo là mỗi đoạn chờ timeout,
+    và kết quả phải ổn định vì quyết định tên file cache)."""
     if re.search(r"[\u4e00-\u9fff]", text):
         return "zh"
     if re.search(
@@ -526,20 +506,28 @@ class SynthBody(BaseModel):
     text: str
     voice: str = ""
     rate: str = ""
-    # "auto" (mặc định): tiếng Việt -> VienEU trước, rớt mới edge/google; engine khác -> edge rồi google.
-    # "vieneu" | "edge" | "google": ép dùng đúng 1 engine.
+    # "vieneu" (= "auto") | "edge": engine ưu tiên cho tiếng Việt; "google": ép google
     provider: str = "auto"
+    # có mp3 của engine kia rồi thì dùng luôn (nghe/tải trước); TTS tự động gửi false để tạo đúng engine
+    reuse: bool = True
 
 
-def cache_key(text: str, lang: str, engine: str = "auto") -> str:
-    """Tên file cache (không đuôi) mà /synthesize sẽ dùng cho đoạn đã strip_md.
-    engine chỉ áp cho đoạn tiếng Việt (vieneu = ép VienEU, edge = ép edge);
-    đoạn ngôn ngữ khác luôn theo auto (edge)."""
-    if lang == "vi":
-        if engine == "edge":
-            return hashlib.sha256(f"{VOICES['vi']}|{DEFAULT_RATE}|{text}|edge".encode()).hexdigest()
-        return hashlib.sha256(f"vieneu|{VIENEU_VOICE}|{text}".encode()).hexdigest()
-    return hashlib.sha256(f"{VOICES[lang]}|{DEFAULT_RATE}|{text}|".encode()).hexdigest()
+def _engine(p: str) -> str:
+    p = (p or "auto").lower()
+    return p if p in ("edge", "google") else "vieneu"
+
+
+def vieneu_key(text: str) -> str:
+    return hashlib.sha256(f"vieneu|{VIENEU_VOICE}|{text}".encode()).hexdigest()
+
+
+def edge_key(text: str, lang: str, voice: str = "", rate: str = "") -> str:
+    return hashlib.sha256(f"{voice or VOICES[lang]}|{rate or DEFAULT_RATE}|{text}|".encode()).hexdigest()
+
+
+def cache_key(text: str, lang: str, engine: str = "vieneu") -> str:
+    """Tên file cache (không đuôi) của đoạn đã strip_md khi tạo bằng `engine`."""
+    return vieneu_key(text) if lang == "vi" and _engine(engine) == "vieneu" else edge_key(text, lang)
 
 
 def _cached(key: str) -> bool:
@@ -549,25 +537,19 @@ def _cached(key: str) -> bool:
 
 class PlanBody(BaseModel):
     md: str
-    # engine của thư mục chứa file (vieneu|edge): chỉ áp cho đoạn tiếng Việt
-    # để key khớp đúng bản mp3 mà worker sẽ tạo; đoạn khác giữ auto.
-    engine: str = "auto"
+    engine: str = "vieneu"
 
 
 @app.post("/plan")
 def plan(b: PlanBody):
-    """TTS tự động: md -> các đoạn frontend sẽ đọc + key cache + đã có mp3 chưa.
-    Tiếng Việt chỉ tính xong khi có đúng bản mp3 của engine đang dùng."""
-    eng = (b.engine or "auto").lower()
-    if eng not in ("vieneu", "edge"):
-        eng = "auto"
+    """TTS tự động: md -> các đoạn frontend sẽ đọc + key cache của engine + đã có mp3 chưa."""
     out = []
     for t in md_paragraphs(b.md):
         s = strip_md(t)
         if len(s) > 5000:
             continue
-        lang = detect_lang(s)
-        out.append({"text": t, "key": cache_key(s, lang, eng), "done": _cached(cache_key(s, lang, eng)), "lang": lang})
+        k = cache_key(s, detect_lang(s), b.engine)
+        out.append({"text": t, "key": k, "done": _cached(k)})
     return {"paras": out}
 
 
@@ -595,97 +577,91 @@ def detect(q: str):
     return {"language": detect_lang(q)}
 
 
-@app.post("/synthesize")
-async def synthesize(b: SynthBody):
-    import asyncio
+def _save(out: str, data: bytes) -> None:
+    with open(out + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(out + ".tmp", out)  # atomic, tránh file nửa vời
+    _note_new()
 
+
+async def _make_vieneu(text: str, key: str) -> None:
+    # adapter chạy 1 job/lúc: khóa chung, request sau chờ request trước (rồi trúng cache nếu trùng)
+    async with _vieneu_lock:
+        if not _cached(key):
+            wav = await asyncio.to_thread(_vieneu_wav, text, VIENEU_VOICE)
+            _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, wav))
+
+
+async def _make_edge(text: str, lang: str, voice: str, rate: str, out: str, google_first: bool = False) -> None:
+    """edge-tts lỗi thì sang Google Translate TTS ngay, và ngược lại; cả 2 hỏng thì thử lại 1 lượt sau 5s."""
     import edge_tts
 
+    tmp = out + ".tmp"
+    err: Exception = RuntimeError("no attempt made")
+    order = ["google", "edge"] if google_first else ["edge", "google"]
+    for w in (0, 5):
+        if w:
+            await asyncio.sleep(w)
+        for eng in order:
+            try:
+                if eng == "edge":
+                    await edge_tts.Communicate(text, voice, rate=rate).save(tmp)
+                    if os.path.getsize(tmp) == 0:
+                        raise RuntimeError(f"empty audio from {voice} (likely throttled)")
+                    os.replace(tmp, out)
+                    _note_new()
+                else:
+                    _save(out, await asyncio.to_thread(gtts_synthesize, text, lang))
+                return
+            except Exception as e:
+                err = e
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    raise RuntimeError(f"edge+google: {err}")
+
+
+def _serve(key: str) -> FileResponse:
+    out = os.path.join(DATA, f"{key}.mp3")
+    os.utime(out)  # vừa được nghe lại -> "mới dùng" cho LRU
+    return FileResponse(out, media_type="audio/mpeg", filename=f"{key}.mp3")
+
+
+@app.post("/synthesize")
+async def synthesize(b: SynthBody):
     text = strip_md(b.text)
     if not text:
         raise HTTPException(400, "empty text after stripping")
     if len(text) > 5000:
         raise HTTPException(400, "text too long (max 5000 chars per paragraph)")
-    voice = b.voice or VOICES[detect_lang(text)]
-    rate = b.rate or DEFAULT_RATE
-    provider = (b.provider or "auto").lower()
+    os.makedirs(DATA, exist_ok=True)
     lang = detect_lang(text)
-    os.makedirs(DATA, exist_ok=True)
-    # Tiếng Việt: VienEU (giọng Ngọc Huyền) trước, rớt mới edge/google làm backup.
-    # Engine xử lý tuần tự 1 job/lúc nên khóa chung (request sau chờ request trước).
-    if provider == "vieneu" or (provider == "auto" and lang == "vi"):
-        vkey = hashlib.sha256(f"vieneu|{VIENEU_VOICE}|{text}".encode()).hexdigest()
-        out = os.path.join(DATA, f"{vkey}.mp3")
-        if os.path.exists(out) and os.path.getsize(out) == 0:
-            os.remove(out)
-        if not os.path.exists(out):
-            async with _vieneu_lock:
-                if not os.path.exists(out):
-                    try:
-                        wav = await asyncio.to_thread(_vieneu_wav, text, VIENEU_VOICE)
-                        data = await asyncio.to_thread(_wav_to_mp3, wav)
-                        with open(out + ".tmp", "wb") as f:
-                            f.write(data)
-                        os.replace(out + ".tmp", out)
-                        _note_new()
-                    except Exception as e:
-                        if provider == "vieneu":
-                            raise HTTPException(502, f"vieneu failed: {e}")
-                        # auto: im lặng rớt xuống edge/google bên dưới
-        if os.path.exists(out):
-            os.utime(out)
-            return FileResponse(out, media_type="audio/mpeg", filename=f"{vkey}.mp3")
-    # Microsoft throttle khi gọi dồn: retry cùng giọng + giọng phụ, giãn cách.
-    tried = [voice] + ([] if b.voice else [FALLBACK_VOICES.get(lang, voice)])
-    waits = [0, 8, 20]
-    pkey = provider if provider in ("edge", "google") else ""
-    key = hashlib.sha256(f"{voice}|{rate}|{text}|{pkey}".encode()).hexdigest()
-    os.makedirs(DATA, exist_ok=True)
-    out = os.path.join(DATA, f"{key}.mp3")
-    # Tự heal: file rỗng (fail giữa chừng) thì render lại.
-    if os.path.exists(out) and os.path.getsize(out) == 0:
-        os.remove(out)
-    if not os.path.exists(out):
-        tmp = out + ".tmp"
-        err: Exception | None = RuntimeError("no attempt made")
-        done = False
-        if provider in ("auto", "edge"):
-            for v in dict.fromkeys(tried):  # giữ thứ tự, bỏ trùng
-                for w in waits:
-                    if w:
-                        await asyncio.sleep(w)
-                    try:
-                        await edge_tts.Communicate(text, v, rate=rate).save(tmp)
-                        if os.path.getsize(tmp) == 0:
-                            raise RuntimeError(f"empty audio from {v} (likely throttled)")
-                        err = None
-                        done = True
-                        break
-                    except Exception as e:
-                        err = e
-                        continue
-                if done:
-                    break
-        if not done and provider in ("auto", "google"):
-            # Dự phòng Google Translate TTS (miễn phí, không key).
+    voice = b.voice or VOICES[lang]
+    rate = b.rate or DEFAULT_RATE
+    eng = _engine(b.provider)
+    if eng == "google":
+        key = hashlib.sha256(f"{voice}|{rate}|{text}|google".encode()).hexdigest()
+        if not _cached(key):
             try:
-                data = await asyncio.to_thread(gtts_synthesize, text, lang)
-                with open(tmp, "wb") as f:
-                    f.write(data)
-                err = None
-                done = True
+                await _make_edge(text, lang, voice, rate, os.path.join(DATA, f"{key}.mp3"), google_first=True)
             except Exception as e:
-                err = e
-        if not done:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            raise HTTPException(502, f"tts failed (edge+google): {err}")
-        os.replace(tmp, out)  # atomic, tránh file nửa vời
-        global _new_since_prune
-        _new_since_prune += 1
-        if _new_since_prune >= 50:  # quét thư mục mỗi 50 file mới, không phải mỗi lần
-            _new_since_prune = 0
-            await asyncio.to_thread(prune_cache)
-    else:
-        os.utime(out)  # vừa được nghe lại -> "mới dùng" cho LRU
-    return FileResponse(out, media_type="audio/mpeg", filename=f"{key}.mp3")
+                raise HTTPException(502, f"tts failed: {e}")
+        return _serve(key)
+    ek = edge_key(text, lang, b.voice, b.rate)
+    vk = vieneu_key(text) if lang == "vi" and not b.voice else None
+    order = [k for k in ([vk, ek] if eng == "vieneu" else [ek, vk]) if k]
+    for k in order if b.reuse else order[:1]:
+        if _cached(k):
+            return _serve(k)
+    # Tạo bằng engine ưu tiên; VienEU lỗi -> rớt edge (vẫn có tiếng để nghe, TTS tự động sẽ thử lại sau).
+    if order[0] == vk:
+        try:
+            await _make_vieneu(text, vk)
+            return _serve(vk)
+        except Exception:
+            pass
+    if not _cached(ek):
+        try:
+            await _make_edge(text, lang, voice, rate, os.path.join(DATA, f"{ek}.mp3"))
+        except Exception as e:
+            raise HTTPException(502, f"tts failed: {e}")
+    return _serve(ek)

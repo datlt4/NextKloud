@@ -549,6 +549,7 @@ pub async fn complete_upload(
         .await?;
     let p = clean_path(&pend.path)?;
     index::add_file(&s.db, pend.owner, &p, pend.size, mtime).await?;
+    crate::dedup::poke();
     crate::fulltext::put_from_store(&s.db, &s.store, pend.owner, &p, pend.size).await;
     sqlx::query("DELETE FROM uploads WHERE id = $1").bind(&id).execute(&s.db).await?;
     s.uploads.lock().await.remove(&id);
@@ -671,6 +672,7 @@ async fn batch_one(s: &AppState, me: Uuid, owner: Option<Uuid>, f: &BatchFile, d
         .await?;
     let p = clean_path(&f.path)?;
     index::add_file(&s.db, oid, &p, f.size, mtime).await?;
+    crate::dedup::poke();
     crate::fulltext::put_from_store(&s.db, &s.store, oid, &p, f.size).await;
     Ok(())
 }

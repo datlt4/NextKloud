@@ -1887,6 +1887,9 @@ export default function App() {
                     </b>
                     <div class="sm">
                       <span class="up-ok">{t("f.upOk", { ok: fmtNum(u().ok) })}</span> · <span classList={{ "up-bad": u().fails > 0 }}>{t("f.upErr", { n: fmtNum(u().fails) })}</span>
+                      <Show when={u().skipped}>
+                        <> · <span title={t("f.upDupTip")}>{t("f.upDup", { n: fmtNum(u().skipped) })}</span></>
+                      </Show>
                       <Show when={u().running && u().speed > 0}>
                         <> · {fmtSize(u().speed)}/s · ~{fmtEta(u().eta)}</>
                       </Show>

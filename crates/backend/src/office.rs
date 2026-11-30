@@ -66,7 +66,7 @@ pub fn doc_key(user: &uuid::Uuid, path: &str, mtime: i64, size: u64) -> String {
     hex_of(&h.finalize())
 }
 
-fn hex_of(bytes: &[u8]) -> String {
+pub(crate) fn hex_of(bytes: &[u8]) -> String {
     const C: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {

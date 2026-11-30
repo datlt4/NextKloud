@@ -174,7 +174,7 @@ pub async fn add_file(db: &PgPool, user: Uuid, path: &str, size: u64, modified: 
     sqlx::query(
         "INSERT INTO files (user_id, path, parent, name, is_dir, size, modified)
          VALUES ($1, $2, $3, $4, FALSE, $5, $6)
-         ON CONFLICT (user_id, path) DO UPDATE SET is_dir = FALSE, size = EXCLUDED.size, modified = EXCLUDED.modified",
+         ON CONFLICT (user_id, path) DO UPDATE SET is_dir = FALSE, size = EXCLUDED.size, modified = EXCLUDED.modified, sha256 = NULL",
     )
     .bind(user)
     .bind(path)

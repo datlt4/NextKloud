@@ -1,5 +1,6 @@
 /** Hàng đợi upload: tạm dừng/tiếp tục từng file, giữ qua F5 (IndexedDB), file nhỏ gửi theo lô. */
 import { createSignal } from "solid-js";
+import { createSHA256 } from "hash-wasm";
 import { api, isSecret } from "./api";
 import { errText } from "./fileops";
 
@@ -16,6 +17,8 @@ export type UpItem = {
   state: UpState;
   sent: number;
   err?: string;
+  /** không phải tải lên: đã có đúng file (same) hoặc server chép từ file trùng nội dung (copied) */
+  dedup?: "same" | "copied";
 };
 export type UpRow = UpItem & { pausable: boolean };
 
@@ -194,6 +197,17 @@ const authStop = (xs: UpItem[], e: unknown) => {
   hooks.authFail(e);
 };
 
+/** sha256 đọc file theo từng khúc 8MB (không nạp cả file vào RAM), huỷ được. */
+async function sha256(f: File, signal: AbortSignal): Promise<string> {
+  const h = await createSHA256();
+  const STEP = 8 * 1024 * 1024;
+  for (let off = 0; off < f.size; off += STEP) {
+    signal.throwIfAborted();
+    h.update(new Uint8Array(await f.slice(off, off + STEP).arrayBuffer()));
+  }
+  return h.digest("hex");
+}
+
 async function runOne(x: UpItem) {
   const ac = new AbortController();
   ctl.set(x.id, ac);
@@ -201,6 +215,21 @@ async function runOne(x: UpItem) {
   x.err = undefined;
   touch();
   try {
+    // file của mình, chưa gửi dở: hỏi trùng nội dung trước (lỗi thì cứ upload như thường)
+    if (!x.owner && !isSecret(x.path) && x.sent === 0) {
+      const r = await sha256(x.file!, ac.signal).then((h) => api.dedup(x.path, x.size, h)).catch((e) => {
+        if (ac.signal.aborted || isAuth(e)) throw e;
+        return null;
+      });
+      if (r && r.status !== "none") {
+        x.dedup = r.status;
+        x.sent = x.size;
+        done([x]);
+        ctl.delete(x.id);
+        touch();
+        return;
+      }
+    }
     await api.upload(x.path, x.file!, (d) => ((x.sent = d), touch()), x.owner, ac.signal);
     done([x]);
   } catch (e) {
@@ -308,12 +337,15 @@ export function upReselect(): Promise<[number, number]> {
 export function upView() {
   ver();
   if (!items.length) return null;
-  let ok = 0, fails = 0, paused = 0, missing = 0, queued = 0, bytes = 0, left = 0;
+  let ok = 0, fails = 0, paused = 0, missing = 0, queued = 0, bytes = 0, left = 0, skipped = 0;
   const cur: string[] = [];
   const rows: UpRow[] = [];
   for (const x of items) {
     bytes += x.size;
-    if (x.state === "done") ok++;
+    if (x.state === "done") {
+      ok++;
+      if (x.dedup) skipped++;
+    }
     else if (x.state === "error") fails++;
     else if (x.state === "paused") paused++;
     else if (x.state === "missing") missing++;
@@ -336,6 +368,7 @@ export function upView() {
     missing,
     pending: queued + paused + missing,
     running: workers > 0,
+    skipped,
     stopped,
     cur: cur.join(" · "),
     pct: bytes ? Math.round((sent / bytes) * 100) : 100,

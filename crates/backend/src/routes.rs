@@ -136,6 +136,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/git/:id", axum::routing::patch(crate::git::update).delete(crate::git::remove))
         .route("/api/git/:id/sync", post(crate::git::sync_now))
         .route("/api/files/uploads", post(f::init_upload))
+        .route("/api/files/dedup", post(crate::dedup::check))
         .route("/api/files/uploads/active", get(f::upload_active))
         // lô file nhỏ: tối đa 32MB dữ liệu + header JSON
         .route("/api/files/uploads/batch", post(f::batch_upload).layer(axum::extract::DefaultBodyLimit::max(34 * 1024 * 1024)))
@@ -152,8 +153,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tts/synthesize", post(crate::tts::synthesize))
         .route("/api/tts/auto", get(crate::ttsauto::status).post(crate::ttsauto::add).delete(crate::ttsauto::remove))
         .route("/api/tts/auto/pause", post(crate::ttsauto::pause))
-        .route("/api/tts/auto/engine", post(crate::ttsauto::engine))
-        .route("/api/tts/auto/default", post(crate::ttsauto::default))
+        .route("/api/tts/engine", get(crate::ttsauto::get_default).post(crate::ttsauto::set_engine))
         .route("/api/tts/editing", post(crate::ttsauto::editing))
         .route("/api/zip/list", get(crate::zip::list))
         .route("/api/zip/download", get(crate::zip::download_dir))

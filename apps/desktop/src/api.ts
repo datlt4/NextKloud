@@ -268,7 +268,10 @@ async function req(path: string, init?: RequestInit) {
   });
   if (r.status === 401) {
     // sai mat khau link cong khai (/api/s/*) khong phai token login het han -> giu nguyen
-    if (!path.startsWith("/api/s/")) localStorage.removeItem("nk-token");
+    if (!path.startsWith("/api/s/")) {
+      localStorage.removeItem("nk-token");
+      ttsPref = null;
+    }
     throw new Error("unauthorized");
   }
   if (sec) {
@@ -611,17 +614,15 @@ export const api = {
   async ttsAutoRemove(path: string) {
     return (await req("/api/tts/auto", { method: "DELETE", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<TtsAutoStatus>;
   },
-  /** Tạm dừng / tiếp tục job của 1 thư mục. */
+  /** Tạm dừng / tiếp tục TTS tự động của 1 thư mục (dừng là bỏ ngang đoạn đang tạo). */
   async ttsAutoPause(path: string, paused: boolean) {
     return (await req("/api/tts/auto/pause", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, paused }) })).json() as Promise<TtsAutoStatus>;
   },
-  /** Đổi engine của 1 thư mục (nên gọi khi đang pause). */
-  async ttsAutoEngine(path: string, engine: string) {
-    return (await req("/api/tts/auto/engine", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, engine }) })).json() as Promise<TtsAutoStatus>;
-  },
-  /** Đổi engine mặc định chung. */
-  async ttsAutoDefault(engine: string) {
-    return (await req("/api/tts/auto/default", { method: "POST", headers: JSON_H, body: JSON.stringify({ engine }) })).json() as Promise<TtsAutoStatus>;
+  /** Đổi engine 1 thư mục (chỉ khi đang dừng) hoặc engine mặc định (không truyền path). */
+  async setTtsEngine(engine: TtsEngine, path?: string) {
+    const st = (await (await req("/api/tts/engine", { method: "POST", headers: JSON_H, body: JSON.stringify({ engine, path }) })).json()) as TtsAutoStatus;
+    if (!path) ttsPref = Promise.resolve(engine);
+    return st;
   },
   /** Báo file md đang/thôi ở chế độ sửa: đang sửa thì TTS tự động chờ. */
   async ttsEditing(path: string, on: boolean) {
@@ -822,6 +823,10 @@ export const api = {
     await req(`${up}/${id}/complete`, { method: "POST" });
   },
   /** Nhiều file nhỏ (≤1MB) trong 1 request: [u32 LE độ dài header][header JSON][bytes nối liền]. Kết quả theo thứ tự. */
+  /** Hỏi server file cùng nội dung đã có chưa: same = đúng chỗ rồi, copied = server tự chép từ file trùng. */
+  async dedup(path: string, size: number, sha256: string) {
+    return (await req("/api/files/dedup", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, size, sha256 }) })).json() as Promise<{ status: "same" | "copied" | "none"; from?: string }>;
+  },
   async uploadBatch(files: { path: string; data: Blob }[], owner?: string) {
     const head = new TextEncoder().encode(
       JSON.stringify({
@@ -871,19 +876,30 @@ export function hashText(s: string): string {
   return (h >>> 0).toString(16);
 }
 
+export type TtsEngine = "vieneu" | "edge";
 export interface TtsAutoStatus {
-  watches: { path: string; files: number; scanning: number; editing: number; total: number; done: number; paused: boolean; engine: string }[];
+  watches: { path: string; paused: boolean; engine: TtsEngine; files: number; scanning: number; editing: number; total: number; done: number }[];
   /** [file đang tạo, đoạn thứ mấy] */
   current: [string, number] | null;
-  defaultEngine: string;
+  default_engine: TtsEngine;
 }
 
 const audioCache = new Map<string, string>();
+/** Engine mặc định của user (Cài đặt > TTS), hỏi server 1 lần. */
+let ttsPref: Promise<TtsEngine> | null = null;
 
 export async function speak(text: string, provider?: "auto" | "edge" | "google" | "vieneu", signal?: AbortSignal): Promise<string> {
   // Qua backend proxy (/api/tts/*) để chạy được trên domain public,
   // không cần mở port 8016 ra ngoài.
-  const key = hashText(text);
+  if (!provider && !pub && token()) {
+    ttsPref ??= req("/api/tts/engine").then((r) => r.json()).then((j: { engine: TtsEngine }) => j.engine).catch(() => {
+      ttsPref = null;
+      return "vieneu" as TtsEngine;
+    });
+    provider = await ttsPref;
+  }
+  // server trả luôn mp3 đã lưu (của engine nào cũng được), chỉ tạo mới khi đoạn chưa có
+  const key = `${provider ?? "auto"}|${hashText(text)}`;
   const hit = audioCache.get(key);
   if (hit) return hit;
   const t = token();
