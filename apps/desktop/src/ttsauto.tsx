@@ -1,6 +1,6 @@
 import { For, Show, createResource, createSignal, onCleanup } from "solid-js";
 import { api, type TtsAutoStatus, type TtsEngine } from "./api";
-import { errText } from "./fileops";
+import { MoveDialog, errText } from "./fileops";
 import { fmtNum, t } from "./i18n";
 import { Icon } from "./icons";
 
@@ -26,7 +26,7 @@ function EnginePick(props: { value: TtsEngine; disabled?: boolean; title?: strin
 /** Cài đặt > TTS: engine mặc định + thư mục tạo sẵn mp3 cho từng đoạn của mọi file md bên trong. */
 export function TtsAutoPanel(props: { onOpen: (folder: string) => void; onError: (m: string) => void }) {
   const [st, { mutate, refetch }] = createResource(() => api.ttsAuto());
-  const [path, setPath] = createSignal("");
+  const [pick, setPick] = createSignal(false);
   const timer = setInterval(() => void refetch(), 3000);
   onCleanup(() => clearInterval(timer));
   const act = async (f: () => Promise<TtsAutoStatus>) => {
@@ -35,13 +35,6 @@ export function TtsAutoPanel(props: { onOpen: (folder: string) => void; onError:
     } catch (e) {
       props.onError(errText(e));
     }
-  };
-  const add = async (e: Event) => {
-    e.preventDefault();
-    const p = path().trim().replace(/^\/+|\/+$/g, "");
-    if (!p) return;
-    await act(() => api.ttsAutoAdd(p));
-    setPath("");
   };
   return (
     <>
@@ -56,11 +49,17 @@ export function TtsAutoPanel(props: { onOpen: (folder: string) => void; onError:
       <section class="set-card">
         <h2>{t("tts.title")}</h2>
         <p class="muted sm">{t("tts.desc")}</p>
-        <form class="tts-add" onSubmit={add}>
-          <input value={path()} onInput={(e) => setPath(e.currentTarget.value)} placeholder={t("tts.pathPh")} spellcheck={false} />
-          <button class="btn primary" disabled={!path().trim()}><Icon name="plus" /> {t("tts.add")}</button>
-        </form>
+        <div class="tts-add">
+          <button class="btn primary" onClick={() => setPick(true)}><Icon name="plus" /> {t("tts.add")}</button>
+        </div>
       </section>
+      <Show when={pick()}>
+        <MoveDialog paths={[]} start="" pick={{ title: t("tts.pickTitle"), label: t("tts.addHere") }} onClose={() => setPick(false)}
+          onSubmit={async (dest) => {
+            mutate(await api.ttsAutoAdd(dest));
+            setPick(false);
+          }} />
+      </Show>
       <For each={st()?.watches ?? []} fallback={
         <Show when={!st.loading}>
           <section class="set-card"><p class="muted sm">{t("tts.empty")}</p></section>

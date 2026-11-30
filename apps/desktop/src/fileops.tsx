@@ -132,6 +132,8 @@ export function MoveDialog(props: {
   paths: string[];
   start: string;
   copy?: boolean;
+  /** chỉ chọn 1 thư mục (không chuyển/chép): tiêu đề + nhãn nút riêng, không vào Bí mật */
+  pick?: { title: string; label: string };
   onSubmit: (dest: string) => Promise<void>;
   onClose: () => void;
 }) {
@@ -149,20 +151,22 @@ export function MoveDialog(props: {
     }
   });
   const blocked = (p: string) => props.paths.some((m) => p === m || p.startsWith(m + "/"));
-  const sameDir = () => !props.copy && props.paths.every((m) => m.split("/").slice(0, -1).join("/") === cur());
+  const sameDir = () => !props.copy && props.paths.length > 0 && props.paths.every((m) => m.split("/").slice(0, -1).join("/") === cur());
   const root = () => (isSecret(cur()) ? SECRET_ROOT : "");
   /** Chuyển từ file thường vào Bí mật: bản gốc bị xoá hẳn. */
   const intoSecret = () => isSecret(cur()) && !isSecret(props.paths[0] ?? "");
   const crumbs = () => cur().split("/").filter(Boolean).filter((c) => c !== SECRET_ROOT);
-  const title = () => (props.paths.length === 1 ? t(props.copy ? "f.copyOne" : "f.moveOne", { name: baseName(props.paths[0]) }) : t(props.copy ? "f.copyMany" : "f.moveMany", { n: props.paths.length }));
+  const title = () => props.pick?.title ?? (props.paths.length === 1 ? t(props.copy ? "f.copyOne" : "f.moveOne", { name: baseName(props.paths[0]) }) : t(props.copy ? "f.copyMany" : "f.moveMany", { n: props.paths.length }));
   return (
     <div class="modal-bg" onClick={() => !busy() && props.onClose()}>
       <div class="modal glass form" onClick={(e) => e.stopPropagation()}>
         <Head title={title()} onClose={props.onClose} />
+        <Show when={!props.pick}>
         <div class="seg pick-root">
           <button classList={{ on: !root() }} onClick={() => setCur("")}><Icon name="home" size={15} /> {t("f.allFiles")}</button>
           <button classList={{ on: !!root() }} onClick={() => setCur(SECRET_ROOT)}><Icon name="lock" size={15} /> {t("f.secret")}</button>
         </div>
+        </Show>
         <nav class="crumbs pick-crumbs">
           <button class="crumb" onClick={() => setCur(root())}><Icon name={root() ? "lock" : "home"} size={16} /></button>
           <For each={crumbs()}>
@@ -206,7 +210,7 @@ export function MoveDialog(props: {
           }}>
             <Icon name="plus" /> {t("f.newFolder")}
           </button>
-          <button class="btn primary" disabled={busy() || sameDir() || blocked(cur())} onClick={async () => {
+          <button class="btn primary" disabled={busy() || sameDir() || blocked(cur()) || (!!props.pick && !cur())} onClick={async () => {
             setBusy(true);
             setErr("");
             try {
@@ -217,7 +221,7 @@ export function MoveDialog(props: {
               setBusy(false);
             }
           }}>
-            {busy() ? (props.copy ? t("f.copying") : t("f.moving")) : props.copy ? t("f.copyHere") : t("f.moveHere")}
+            {props.pick ? props.pick.label : busy() ? (props.copy ? t("f.copying") : t("f.moving")) : props.copy ? t("f.copyHere") : t("f.moveHere")}
           </button>
         </div>
       </div>

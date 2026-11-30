@@ -341,8 +341,6 @@ a.btn { text-decoration: none; color: inherit; }
 .repo-meta .link:hover { text-decoration: underline; }
 /* TTS tự động */
 .tts-add { display: flex; gap: 8px; margin-top: 12px; }
-.tts-add input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; background: var(--input); border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
-.tts-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .tts-add .btn { height: 40px; flex-shrink: 0; }
 .tts-def, .tts-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tts-def { margin-top: 12px; }
@@ -387,6 +385,7 @@ a.btn { text-decoration: none; color: inherit; }
 
 /* menus */
 .menu-wrap { position: relative; }
+.dir-acts { display: contents; }
 .menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 180px; padding: 6px;
   background: var(--elev); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg);

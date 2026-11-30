@@ -105,6 +105,7 @@ export default function App() {
   const [userMenu, setUserMenu] = createSignal(false);
   const [userMenuUp, setUserMenuUp] = createSignal(false);
   const [newMenu, setNewMenu] = createSignal(false);
+  const [dirMenu, setDirMenu] = createSignal(false);
   /** Token link công khai đang xem (#/s/<token>), kể cả khi đã đăng nhập. */
   const [pubToken, setPubToken] = createSignal<string | null>(null);
   /** Link đã mở được (đúng mật khẩu): giao diện duyệt file chạy ở chế độ chỉ xem, path tương đối so với gốc link. */
@@ -558,6 +559,7 @@ export default function App() {
       setMenuUpFor(null);
       setUserMenu(false);
       setNewMenu(false);
+      setDirMenu(false);
     };
     document.addEventListener("click", close);
     onCleanup(() => document.removeEventListener("click", close));
@@ -1642,17 +1644,49 @@ export default function App() {
                     <button class="btn ghost sm" title={t("f.lockNow")} onClick={lockSecret}><Icon name="lock" /> <span class="hide-xs">{t("f.lock")}</span></button>
                   </div>
                 </Show>
-                {/* ghim/bỏ ghim thư mục hiện tại (sidebar) */}
-                {/* tải cả thư mục đang xem (zip) */}
+                {/* tải zip / chia sẻ / ghim thư mục đang xem; màn hình bé gộp vào nút … */}
                 <Show when={!open() && !results() && !inSecret() && (pub() ? pubLink()!.meta.is_dir : !!prefix())}>
-                  <button class="icon-btn" title={t("f.dlAll")} onClick={() => clickUrl(api.zipDownloadUrl(prefix()))}>
-                    <Icon name="download" />
-                  </button>
-                </Show>
-                <Show when={page() === "files" && !pub() && !inSecret() && prefix() && !open()}>
-                  <button class="icon-btn" classList={{ "bm-on": (bookmarks() ?? []).includes(prefix()) }} title={(bookmarks() ?? []).includes(prefix()) ? t("nav.unbookmark") : t("nav.bookmark")} onClick={() => toggleBookmark(prefix())}>
-                    <Icon name="bookmark" />
-                  </button>
+                  {(() => {
+                    const own = () => page() === "files" && !pub() && !!prefix();
+                    const bm = () => (bookmarks() ?? []).includes(prefix());
+                    return (
+                      <>
+                        <span class="dir-acts" classList={{ "hide-sm": own() }}>
+                          <button class="icon-btn" title={t("f.dlAll")} onClick={() => clickUrl(api.zipDownloadUrl(prefix()))}>
+                            <Icon name="download" />
+                          </button>
+                          <Show when={own()}>
+                            <button class="icon-btn" title={t("f.share")} onClick={() => setShareFor({ path: prefix() })}>
+                              <Icon name="users" />
+                            </button>
+                            <button class="icon-btn" classList={{ "bm-on": bm() }} title={bm() ? t("nav.unbookmark") : t("nav.bookmark")} onClick={() => toggleBookmark(prefix())}>
+                              <Icon name="bookmark" />
+                            </button>
+                          </Show>
+                        </span>
+                        <Show when={own()}>
+                          <div class="menu-wrap only-mobile" onClick={(e) => e.stopPropagation()}>
+                            <button class="icon-btn" title={t("f.more")} onClick={() => setDirMenu(!dirMenu())}>
+                              <Icon name="more" />
+                            </button>
+                            <Show when={dirMenu()}>
+                              <div class="menu">
+                                <button onClick={() => { setDirMenu(false); clickUrl(api.zipDownloadUrl(prefix())); }}>
+                                  <Icon name="download" /> {t("f.dlAll")}
+                                </button>
+                                <button onClick={() => { setDirMenu(false); setShareFor({ path: prefix() }); }}>
+                                  <Icon name="users" /> {t("f.share")}
+                                </button>
+                                <button onClick={() => { setDirMenu(false); toggleBookmark(prefix()); }}>
+                                  <Icon name="bookmark" /> {bm() ? t("nav.unbookmark") : t("nav.bookmark")}
+                                </button>
+                              </div>
+                            </Show>
+                          </div>
+                        </Show>
+                      </>
+                    );
+                  })()}
                 </Show>
                 <Show when={!open()}>
                   <div class="seg view-seg">
