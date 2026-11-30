@@ -1,7 +1,7 @@
 # NextKloud — Handoff (chi tiết)
 
 Tài liệu bàn giao cho agent kế tiếp (review hoặc tiếp quản). Đọc hết file này trước khi sửa code.
-Cập nhật: 2026-11-30 · version 0.1.74 · việc còn lại tổng hợp ở mục 9.0 (bảng "Còn lại 26/11").
+Cập nhật: 2026-11-30 · version 0.1.75 · việc còn lại tổng hợp ở mục 9.0 (bảng "Còn lại 26/11").
 
 > Repo **public**. Không ghi secret, mật khẩu, nội dung file hay nội dung card Kanban của người dùng vào repo (kể cả trong tài liệu này).
 
@@ -14,6 +14,8 @@ Cập nhật: 2026-11-30 · version 0.1.74 · việc còn lại tổng hợp ở
 - **Server tự tính sha256** (`dedup.rs`, cột `files.sha256`, migration 0021): worker nền hash file `sha256 IS NULL` (mới trước), đọc stream 4MB; không đọc được -> `'-'`. `index::add_file` (mọi đường ghi nội dung) xoá sha về NULL -> hash lại; move giữ sha. Upload xong `dedup::poke()`.
 - **Client** (`upqueue.ts` `runOne`, file >1MB của chính mình, không Bí mật, chưa gửi dở): hash-wasm sha256 theo khúc 8MB -> `POST /api/files/dedup {path,size,sha256}`: `same` (đúng file ở đúng chỗ) -> bỏ qua; `copied` (trùng nội dung khác tên/thư mục) -> server `copy_path` từ file trùng (ưu tiên cùng tên), không tải lại; `none` -> upload thường. Đích đã có file khác nội dung -> upload ghi đè như cũ (có phiên bản). Panel upload hiện "N trùng, không tải lại".
 - **Panel upload (0.1.74):** đang hash hiện dòng "Kiểm tra trùng: <file> x%" + % trên từng dòng; xong không tự đóng nữa, liệt kê mọi file (lỗi -> đang chạy -> dừng -> chờ -> xong) kèm kết quả: Đã tải lên / Trùng, đã có sẵn / Trùng nội dung, đã chép từ X; user tự bấm đóng.
+- **Hash tại chỗ (0.1.75):** `/api/files/dedup` gặp file cùng path hoặc cùng dung lượng mà worker nền chưa hash -> hash ngay trong request (tối đa 4 ứng viên) thay vì trả `none` (trước đó upload lại file >1GB khi backlog hash chưa xong).
+- **File không xem trước được (0.1.75):** click -> `NoPreviewDialog` (tên, loại, dung lượng, nút Tải xuống) thay vì tự tải.
 - **Không áp dụng:** file ≤1MB (gửi theo lô), upload vào thư mục người khác chia sẻ (tránh dò nội dung file của chủ bằng hash), file Bí mật. Hash chỉ do server tính, client chỉ hỏi.
 
 ## TTS: tạm dừng/tiếp tục, chọn engine (0.1.73, 30/11)

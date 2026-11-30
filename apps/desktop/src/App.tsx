@@ -46,7 +46,7 @@ function ThumbImg(props: { path: string; name: string }) {
     </Show>
   );
 }
-import { ConflictDialog, MoveDialog, NameDialog, TrashPage, errText, joinPath } from "./fileops";
+import { ConflictDialog, MoveDialog, NameDialog, NoPreviewDialog, TrashPage, errText, joinPath } from "./fileops";
 import { NotesPage } from "./annot";
 import { KanbanPage } from "./kanban";
 import { TrackerPage } from "./tracker";
@@ -722,6 +722,8 @@ export default function App() {
     }
   };
 
+  /** File chưa có trình xem trước đang hỏi tải xuống. */
+  const [noPrev, setNoPrev] = createSignal<{ path: string; name: string; size?: number } | null>(null);
   const openEntry = async (f: Entry) => {
     if (f.is_dir) return load(f.path);
     // kết quả tìm theo nội dung: mở tới đoạn khớp
@@ -732,7 +734,7 @@ export default function App() {
     try {
       const kind = viewerKind(name);
       if (kind === "markdown") setOpen({ path, name, kind, text: await api.readText(path) });
-      else if (kind === "other" || (pub() && kind === "zip")) download(path, name);
+      else if (kind === "other" || (pub() && kind === "zip")) setNoPrev({ path, name, size: f.size });
       else setOpen({ path, name, kind });
     } catch (e) {
       fail(e, t("f.openFile"));
@@ -1871,6 +1873,9 @@ export default function App() {
             </main>
           </div>
 
+          <Show when={noPrev()}>
+            {(n) => <NoPreviewDialog name={n().name} size={n().size} onDownload={() => download(n().path, n().name)} onClose={() => setNoPrev(null)} />}
+          </Show>
           <Show when={upStat()}>
             {(u) => (
               <div class="toast glass up-panel">

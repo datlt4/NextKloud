@@ -2,7 +2,7 @@ import { For, Show, createResource, createSignal, onMount } from "solid-js";
 import { SECRET_ROOT, api, isSecret, type OnConflict, type TrashItem } from "./api";
 import { fmtSize } from "./format";
 import { fmtDateTime, fmtNum, t } from "./i18n";
-import { Icon } from "./icons";
+import { Icon, ext, kindOf } from "./icons";
 
 /** Lấy phần `{"error": "..."}` từ lỗi `req` cho dễ đọc. */
 export function errText(e: unknown): string {
@@ -98,6 +98,30 @@ export function ConflictDialog(props: { name: string; onPick: (p: OnConflict | n
         <button class="btn primary block" onClick={() => props.onPick("keep_both")}>{t("f.conflictKeepBoth")}</button>
         <button class="btn block" onClick={() => props.onPick("overwrite")}>{t("f.conflictOverwrite")}</button>
         <button class="btn ghost block" onClick={() => props.onPick("skip")}>{t("f.conflictSkip")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Click file chưa có trình xem: báo rõ thay vì tự tải, cho bấm tải xuống. */
+export function NoPreviewDialog(props: { name: string; size?: number; onDownload: () => void; onClose: () => void }) {
+  const k = () => kindOf(props.name, false);
+  return (
+    <div class="modal-bg" onClick={props.onClose}>
+      <div class="modal glass form no-prev" onClick={(e) => e.stopPropagation()}>
+        <Head title={t("f.noPreview")} onClose={props.onClose} />
+        <div class="no-prev-file">
+          <span class="fi" style={{ color: k().color }}><Icon name={k().icon} size={22} /></span>
+          <div>
+            <b title={props.name}>{props.name}</b>
+            <span class="muted sm">{[ext(props.name), props.size !== undefined ? fmtSize(props.size) : ""].filter(Boolean).join(" · ")}</span>
+          </div>
+        </div>
+        <p class="muted sm">{t("f.noPreviewMsg")}</p>
+        <div class="no-prev-act">
+          <button class="btn ghost" onClick={props.onClose}>{t("c.close")}</button>
+          <button class="btn primary" onClick={() => { props.onDownload(); props.onClose(); }}><Icon name="download" /> {t("f.download")}</button>
+        </div>
       </div>
     </div>
   );

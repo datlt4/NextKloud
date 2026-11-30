@@ -43,6 +43,28 @@ async fn hash_object(s: &AppState, user: Uuid, path: &str, size: u64) -> Result<
     Ok(crate::office::hex_of(&h.finalize()))
 }
 
+/// Hash + lưu sha cho 1 file (bỏ kết quả nếu file bị ghi đè trong lúc hash). Trả sha đã tính.
+async fn hash_and_store(s: &AppState, user: Uuid, path: &str, size: i64, modified: i64) -> String {
+    let sha = match hash_object(s, user, path, size.max(0) as u64).await {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::warn!("dedup hash {path}: {e}");
+            "-".into() // không đọc được (mất object): khỏi thử lại tới khi file được ghi lại
+        }
+    };
+    let _ = sqlx::query(
+        "UPDATE files SET sha256 = $5 WHERE user_id = $1 AND path = $2 AND size = $3 AND modified = $4 AND sha256 IS NULL",
+    )
+    .bind(user)
+    .bind(path)
+    .bind(size)
+    .bind(modified)
+    .bind(&sha)
+    .execute(&s.db)
+    .await;
+    sha
+}
+
 /// Worker nền: hash file chưa có sha256 (mới upload trước, file cũ lần lượt sau).
 pub fn spawn(s: AppState) {
     tokio::spawn(async move {
@@ -62,24 +84,7 @@ pub fn spawn(s: AppState) {
                 continue;
             }
             for (u, p, size, m) in rows {
-                let sha = match hash_object(&s, u, &p, size.max(0) as u64).await {
-                    Ok(h) => h,
-                    Err(e) => {
-                        tracing::warn!("dedup hash {p}: {e}");
-                        "-".into() // không đọc được (mất object): khỏi thử lại tới khi file được ghi lại
-                    }
-                };
-                // file bị ghi đè trong lúc hash (size/modified đổi, sha bị xoá lại) thì bỏ kết quả
-                let _ = sqlx::query(
-                    "UPDATE files SET sha256 = $5 WHERE user_id = $1 AND path = $2 AND size = $3 AND modified = $4 AND sha256 IS NULL",
-                )
-                .bind(u)
-                .bind(&p)
-                .bind(size)
-                .bind(m)
-                .bind(&sha)
-                .execute(&s.db)
-                .await;
+                hash_and_store(&s, u, &p, size, m).await;
             }
         }
     });
@@ -109,28 +114,46 @@ pub async fn check(State(s): State<AppState>, user: AuthUser, Json(b): Json<Dedu
     if sha.len() != 64 || !sha.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(AppError::BadRequest("bad sha256".into()));
     }
-    let here: Option<(bool, i64, Option<String>)> = sqlx::query_as("SELECT is_dir, size, sha256 FROM files WHERE user_id = $1 AND path = $2")
+    let here: Option<(bool, i64, i64, Option<String>)> = sqlx::query_as("SELECT is_dir, size, modified, sha256 FROM files WHERE user_id = $1 AND path = $2")
         .bind(user.id)
         .bind(&p)
         .fetch_optional(&s.db)
         .await?;
-    if let Some((is_dir, size, h)) = here {
+    if let Some((is_dir, size, m, h)) = here {
+        // worker nền chưa tới file này: hash ngay (đọc trên server nhanh hơn upload lại)
+        let h = match h {
+            None if !is_dir && size as u64 == b.size => Some(hash_and_store(&s, user.id, &p, size, m).await),
+            h => h,
+        };
         let same = !is_dir && size as u64 == b.size && h.as_deref() == Some(sha.as_str());
         // đích đã có file khác nội dung: để upload ghi đè như thường (có lưu phiên bản cũ)
         return Ok(Json(if same { Dedup::Same } else { Dedup::None }));
     }
     let name = p.rsplit('/').next().unwrap_or(&p);
-    let src: Option<(String,)> = sqlx::query_as(
-        "SELECT path FROM files WHERE user_id = $1 AND sha256 = $2 AND size = $3 AND NOT is_dir AND path NOT LIKE '.%'
-         ORDER BY (name = $4) DESC, modified DESC LIMIT 1",
+    // đã hash trùng trước, rồi tới file cùng dung lượng chưa hash (ưu tiên cùng tên; hash ngay tối đa 3 file)
+    let cands: Vec<(String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT path, modified, sha256 FROM files WHERE user_id = $1 AND size = $3 AND NOT is_dir AND path NOT LIKE '.%'
+           AND (sha256 = $2 OR sha256 IS NULL)
+         ORDER BY (sha256 = $2) IS TRUE DESC, (name = $4) DESC, modified DESC LIMIT 4",
     )
     .bind(user.id)
     .bind(&sha)
     .bind(b.size as i64)
     .bind(name)
-    .fetch_optional(&s.db)
+    .fetch_all(&s.db)
     .await?;
-    let Some((from,)) = src else { return Ok(Json(Dedup::None)) };
+    let mut from = None;
+    for (cp, m, h) in cands {
+        let h = match h {
+            Some(h) => h,
+            None => hash_and_store(&s, user.id, &cp, b.size as i64, m).await,
+        };
+        if h == sha {
+            from = Some(cp);
+            break;
+        }
+    }
+    let Some(from) = from else { return Ok(Json(Dedup::None)) };
     crate::ops::copy_path(&s.db, &s.store, user.id, &from, &p).await?;
     sqlx::query("UPDATE files SET sha256 = $3 WHERE user_id = $1 AND path = $2").bind(user.id).bind(&p).bind(&sha).execute(&s.db).await?;
     Ok(Json(Dedup::Copied { from }))

@@ -411,6 +411,11 @@ a.btn { text-decoration: none; color: inherit; }
 .modal { width: 100%; max-width: 520px; border-radius: 18px; padding: 18px 20px 22px; background: var(--surface); box-shadow: var(--shadow-lg); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
 .modal-head h3 { margin: 0; font-size: 17px; }
+.no-prev { max-width: 420px; }
+.no-prev-file { display: flex; align-items: center; gap: 12px; margin: 14px 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--hover); }
+.no-prev-file > div { display: flex; flex-direction: column; min-width: 0; }
+.no-prev-file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.no-prev-act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .swatch {
   position: relative; height: 84px; border-radius: 12px; border: 2px solid var(--line); overflow: hidden;
