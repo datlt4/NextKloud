@@ -19,6 +19,10 @@ export type UpItem = {
   err?: string;
   /** không phải tải lên: đã có đúng file (same) hoặc server chép từ file trùng nội dung (copied) */
   dedup?: "same" | "copied";
+  /** file trùng nội dung mà server chép từ đó */
+  from?: string;
+  /** đang hash kiểm tra trùng: số byte đã đọc */
+  hashed?: number;
 };
 export type UpRow = UpItem & { pausable: boolean };
 
@@ -35,7 +39,6 @@ let uid = "";
 let workers = 0;
 let finished = false; // có file xong từ lần rảnh trước -> refresh danh sách
 let stopped = false;
-let closeTimer: number | undefined;
 let rate = { t0: 0, b0: 0 };
 const ctl = new Map<string, AbortController>();
 let seq = 0;
@@ -126,7 +129,6 @@ export async function upRestore(user: string) {
 
 export function upEnqueue(jobs: { file: File; path: string; rel: string; owner?: string }[]) {
   if (!jobs.length) return;
-  clearTimeout(closeTimer);
   stopped = false;
   // panel chỉ còn file xong: bắt đầu lô mới
   if (items.every((x) => x.state === "done")) items = [];
@@ -172,8 +174,6 @@ async function worker() {
     finished = false;
     hooks.drain();
   }
-  // xong hết, không lỗi: tự đóng sau vài giây
-  if (items.length && items.every((x) => x.state === "done")) closeTimer = window.setTimeout(upClose, 4000);
 }
 
 const done = (xs: UpItem[]) => {
@@ -198,12 +198,13 @@ const authStop = (xs: UpItem[], e: unknown) => {
 };
 
 /** sha256 đọc file theo từng khúc 8MB (không nạp cả file vào RAM), huỷ được. */
-async function sha256(f: File, signal: AbortSignal): Promise<string> {
+async function sha256(f: File, signal: AbortSignal, onProg: (n: number) => void): Promise<string> {
   const h = await createSHA256();
   const STEP = 8 * 1024 * 1024;
   for (let off = 0; off < f.size; off += STEP) {
     signal.throwIfAborted();
     h.update(new Uint8Array(await f.slice(off, off + STEP).arrayBuffer()));
+    onProg(Math.min(off + STEP, f.size));
   }
   return h.digest("hex");
 }
@@ -217,12 +218,17 @@ async function runOne(x: UpItem) {
   try {
     // file của mình, chưa gửi dở: hỏi trùng nội dung trước (lỗi thì cứ upload như thường)
     if (!x.owner && !isSecret(x.path) && x.sent === 0) {
-      const r = await sha256(x.file!, ac.signal).then((h) => api.dedup(x.path, x.size, h)).catch((e) => {
-        if (ac.signal.aborted || isAuth(e)) throw e;
-        return null;
-      });
+      x.hashed = 0;
+      const r = await sha256(x.file!, ac.signal, (n) => ((x.hashed = n), touch()))
+        .then((h) => api.dedup(x.path, x.size, h))
+        .catch((e) => {
+          if (ac.signal.aborted || isAuth(e)) throw e;
+          return null;
+        })
+        .finally(() => (x.hashed = undefined));
       if (r && r.status !== "none") {
         x.dedup = r.status;
+        x.from = r.from;
         x.sent = x.size;
         done([x]);
         ctl.delete(x.id);
@@ -303,7 +309,6 @@ export function upStopAll() {
 }
 /** Đóng panel: chỉ khi không còn gì chờ; bỏ cả file lỗi. */
 export function upClose() {
-  clearTimeout(closeTimer);
   if (items.some((x) => x.state !== "done" && x.state !== "error")) return;
   void idbDel(items.filter((x) => x.state === "error").map((x) => x.id));
   items = [];
@@ -339,7 +344,9 @@ export function upView() {
   if (!items.length) return null;
   let ok = 0, fails = 0, paused = 0, missing = 0, queued = 0, bytes = 0, left = 0, skipped = 0;
   const cur: string[] = [];
-  const rows: UpRow[] = [];
+  // danh sách: lỗi -> đang chạy -> dừng/thiếu -> chờ -> xong (panel không tự đóng, user xem lại kết quả)
+  const buckets: UpItem[][] = [[], [], [], [], []];
+  let hashing = null as { name: string; pct: number } | null;
   for (const x of items) {
     bytes += x.size;
     if (x.state === "done") {
@@ -354,10 +361,11 @@ export function upView() {
       left += x.size - x.sent;
       if (x.state === "running" && cur.length < 3) cur.push(x.rel);
     }
-    // liệt kê file lớn đang chạy/chờ + mọi file tạm dừng/thiếu/lỗi (lô file nhỏ chỉ đếm)
-    const big = x.state === "running" ? ctl.has(x.id) : x.state === "queued" ? !small(x) : x.state !== "done";
-    if (big && rows.length < ROWS) rows.push({ ...x, pausable: x.state === "queued" || ctl.has(x.id) });
+    if (x.hashed !== undefined && !hashing) hashing = { name: x.rel, pct: x.size ? Math.floor((x.hashed / x.size) * 100) : 100 };
+    buckets[{ error: 0, running: 1, paused: 2, missing: 2, queued: 3, done: 4 }[x.state]].push(x);
   }
+  const all = buckets.flat();
+  const rows: UpRow[] = all.slice(0, ROWS).map((x) => ({ ...x, pausable: x.state === "queued" || ctl.has(x.id) }));
   const sent = sentBytes();
   const speed = workers ? (sent - rate.b0) / Math.max((Date.now() - rate.t0) / 1000, 0.5) : 0;
   return {
@@ -375,6 +383,7 @@ export function upView() {
     speed,
     eta: speed > 0 ? left / speed : 0,
     rows,
-    more: Math.max(0, queued + paused + missing + fails - rows.length),
+    more: Math.max(0, all.length - rows.length),
+    hashing,
   };
 }

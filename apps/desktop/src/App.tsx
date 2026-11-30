@@ -1909,7 +1909,19 @@ export default function App() {
                     </Show>
                   </div>
                 </div>
-                <Show when={upload() || (u().running && { name: u().cur, pct: u().pct })}>
+                <Show when={!upload() && u().hashing}>
+                  {(h) => (
+                    <>
+                      <div class="toast-row up-cur">
+                        <Icon name="search" size={15} />
+                        <span class="fname" title={h().name}>{t("f.upHashing", { name: h().name })}</span>
+                        <span class="muted">{h().pct}%</span>
+                      </div>
+                      <div class="bar"><i style={{ width: `${h().pct}%` }} /></div>
+                    </>
+                  )}
+                </Show>
+                <Show when={upload() || (u().running && !u().hashing && { name: u().cur, pct: u().pct })}>
                   {(c) => (
                     <>
                       <div class="toast-row up-cur">
@@ -1933,14 +1945,18 @@ export default function App() {
                   <div class="up-fails">
                     <Index each={u().rows}>
                       {(f) => (
-                        <div class="up-fail" title={f().err ?? f().rel}>
+                        <div class="up-fail" classList={{ "up-row-ok": f().state === "done", "up-row-bad": f().state === "error" }} title={f().err ?? f().from ?? f().rel}>
                           <span class="fname">{f().rel}</span>
                           <span class="muted xs">
                             {f().state === "error"
                               ? f().err
                               : f().state === "missing"
                                 ? t("f.upMissing")
-                                : `${f().state === "paused" ? t("f.upPaused") : f().state === "queued" ? t("f.upQueued") : fmtSize(f().sent)} · ${fmtSize(f().size)}`}
+                                : f().state === "done"
+                                  ? `${f().dedup === "same" ? t("f.upDupSame") : f().dedup === "copied" ? t("f.upDupCopied", { from: f().from ?? "" }) : t("f.upDoneOne")} · ${fmtSize(f().size)}`
+                                  : f().hashed !== undefined
+                                    ? `${t("f.upHashingOne", { pct: f().size ? Math.floor((f().hashed! / f().size) * 100) : 100 })} · ${fmtSize(f().size)}`
+                                    : `${f().state === "paused" ? t("f.upPaused") : f().state === "queued" ? t("f.upQueued") : fmtSize(f().sent)} · ${fmtSize(f().size)}`}
                           </span>
                           <span class="up-btns">
                             <Show when={f().pausable}>
