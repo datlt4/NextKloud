@@ -634,6 +634,7 @@ async def _vifast_mixed(text: str) -> bytes | None:
     if not any(k == "en" for k, _ in runs):
         return None
     wavs = await asyncio.gather(*(_vieneu_part(t) if k == "en" else _vifast_call("/synthesize", {"text": t}) for k, t in runs))
+    # kind "en": /join bỏ lần đọc lặp của VienEU với từ ngắn
     parts = [{"wav": base64.b64encode(w).decode(), "text": t, "kind": k} for w, (k, t) in zip(wavs, runs)]
     return await _vifast_call("/join", {"parts": parts})
 
