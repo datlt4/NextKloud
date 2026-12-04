@@ -2,7 +2,7 @@
 
 POST /synthesize {"text": "..."} -> audio/wav (PCM 16-bit mono). Header X-Node = tên máy.
 POST /split {"text": "..."} -> {"runs": [["vi"|"en", "..."], ...]}: tách từ ViFast không đọc được (tiếng Anh lạ).
-POST /join {"parts": [{"wav": base64, "text": "..."}]} -> audio/wav: ghép wav các engine, nối liền mạch.
+POST /join {"parts": [{"wav": base64, "text": "...", "kind": "vi"|"en"}]} -> audio/wav: ghép wav các engine, nối liền mạch.
 GET  /health -> {"status": "ok", "node": ...}
 Chạy sau nginx (mini PC + Jetson Nano); WORKERS giới hạn số đoạn tổng hợp cùng lúc trên máy.
 """
@@ -98,9 +98,23 @@ def _trim(a: np.ndarray, head: bool, tail: bool) -> np.ndarray:
     return a[max(0, idx[0] - m) if head else 0:min(len(a), idx[-1] + m + 1) if tail else len(a)]
 
 
+def _first_take(a: np.ndarray) -> np.ndarray:
+    """VienEU hay đọc lặp từ ngắn ("Happy ... Happy"): cắt ở khoảng lặng ≥ 250 ms đầu tiên sau tiếng."""
+    win = RATE // 100
+    loud = np.abs(a[: len(a) // win * win]).reshape(-1, win).max(axis=1) > 0.01
+    idx = np.nonzero(loud)[0]
+    if idx.size < 2:
+        return a
+    gaps = np.nonzero(np.diff(idx) >= 25)[0]
+    return a[: (idx[gaps[0]] + 1) * win] if gaps.size else a
+
+
 def join(parts: list[dict]) -> bytes:
     """Mép nối: cắt lặng; đoạn trái kết thúc bằng dấu câu thì chèn nghỉ như ViFast, không thì crossfade 40 ms."""
-    segs = [(_read_wav(base64.b64decode(p["wav"])), str(p.get("text", ""))) for p in parts]
+    segs = []
+    for p in parts:
+        a, t = _read_wav(base64.b64decode(p["wav"])), str(p.get("text", ""))
+        segs.append((_first_take(a) if p.get("kind") == "en" and len(t.split()) == 1 else a, t))
     segs = [(_trim(a, i > 0, i < len(segs) - 1), t) for i, (a, t) in enumerate(segs)]
     segs = [(a, t) for a, t in segs if a.size]
     if not segs:
