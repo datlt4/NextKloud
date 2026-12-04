@@ -10,6 +10,7 @@ import base64
 import io
 import json
 import os
+import re
 import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,12 +30,18 @@ VO = OnnxVocoder(f"{MODELS}/vocoder.onnx", provider="cpu")
 RATE = VO.sample_rate or int(AC.metadata.get("sample_rate", 24000))
 V2 = AC.metadata.get("arch") == "v2_slot5"
 SEM = threading.Semaphore(int(os.environ.get("WORKERS", "1")))
+# dấu - _ . giữa 2 chữ cái (Thought-Action, get_weather, config.yaml) -> tách thành từ riêng để đọc được
+_JOINER = re.compile(r"(?<=[^\W\d_])[-_.]+(?=[^\W\d_])")
+
+
+def prep(text: str) -> str:
+    return _JOINER.sub(" ", text)
 
 
 def synth(text: str) -> bytes:
     """Như iter_synthesize_onnx của repo (dialect north, speed 1) nhưng dùng session đã nạp sẵn."""
     opts = NormalizerOptions(dialect="north", exact_overrides={})
-    chunks = chunk_text(text, max_chars=400)
+    chunks = chunk_text(prep(text), max_chars=400)
     out: list[np.ndarray] = []
     for i, c in enumerate(chunks):
         try:
@@ -53,7 +60,7 @@ def synth(text: str) -> bytes:
 def split(text: str) -> list[list[str]]:
     """Gom các từ liền nhau cùng loại: "en" = ViFast cần fallback (đọc bằng VienEU), còn lại "vi"."""
     runs: list[list[str]] = []
-    for it in parse_text(text, resolve_oov=False):
+    for it in parse_text(prep(text), resolve_oov=False):
         tok = ((it.raw or "") + (it.punctuation or "")).strip()
         if not tok:
             continue
