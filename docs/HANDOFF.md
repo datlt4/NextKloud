@@ -1,12 +1,12 @@
 # NextKloud — Handoff (chi tiết)
 
 Tài liệu bàn giao cho agent kế tiếp (review hoặc tiếp quản). Đọc hết file này trước khi sửa code.
-Cập nhật: 2026-12-04 · version 0.1.77 · việc còn lại tổng hợp ở mục 9.0 (bảng "Còn lại 26/11").
+Cập nhật: 2026-12-04 · version 0.1.78 · việc còn lại tổng hợp ở mục 9.0 (bảng "Còn lại 26/11").
 
 > Repo **public**. Không ghi secret, mật khẩu, nội dung file hay nội dung card Kanban của người dùng vào repo (kể cả trong tài liệu này).
 
 ## ViFastTts + TTS song song (0.1.77, 04/12)
-- **Engine thứ 3 `vifast`** (ViFastTts ONNX CPU, giọng Ngọc Huyền, repo dvchd/ViFastTts, model HF `dvchd/vifasttts-ngochuyen-small` — research/phi thương mại): `docker/vifasttts/` (Dockerfile + `server.py` stdlib: `POST /synthesize {text}` -> wav, header `X-Node`). Image `hienanh/vifasttts-cpu` **build tại chỗ**, không push: mini (service `vifast` trong compose, `cpus: 4`, 4 luồng ONNX) và Jetson Nano 24.8.0.22 (`run-nano.sh`, container `vifasttts-cpu`, 3 nhân, cổng 7862; Nano không có docker compose).
+- **Engine thứ 3 `vifast`** (ViFastTts ONNX CPU, giọng Ngọc Huyền, repo dvchd/ViFastTts, model HF `dvchd/vifasttts-ngochuyen-small` — research/phi thương mại): `docker/vifasttts/` (Dockerfile + `server.py` stdlib: `POST /synthesize {text}` -> wav, header `X-Node`). Image `hienanh/vifasttts-cpu:latest` là manifest đa kiến trúc trên Docker Hub (`:amd64` build trên mini, `:arm64` build trên Nano, ghép bằng `docker buildx imagetools create`): mini (service `vifast` trong compose, `cpus: 4`, 4 luồng ONNX) và Jetson Nano 24.8.0.22 (`run-nano.sh`, container `vifasttts-cpu`, 3 nhân, cổng 7862; Nano không có docker compose).
 - **nginx `vifast-lb`** (mini :7862, conf `vifast-nginx.conf` cạnh compose = `docker/vifasttts/nginx.conf`): weight mini 9 / nano 1; nano đứt -> `proxy_next_upstream` (kể cả POST) chuyển sang mini. `nextkloud-tts` gọi `VIFAST_URL=http://vifast-lb`. Mini ~10–20x realtime, Nano ~3x.
 - **TTS service**: key `sha256("vifast|Ngọc Huyền|text")`; ViFast không khóa (chạy song song); lỗi -> rớt edge như VienEU. `POST /forget {keys}` xoá mp3 (nút "Tạo lại toàn bộ").
 - **Auto TTS** (`ttsauto.rs`): tối đa `PAR=4` đoạn cùng lúc (JoinSet; job VienEU đi 1 mình), tạm dừng thư mục = abort các đoạn của thư mục đó; `rate` = đoạn/phút trong 10 phút gần nhất (UI hiện /phút hoặc /giờ); `POST /api/tts/auto/regen` (chỉ khi đang dừng) xoá mp3 đã tạo theo engine của thư mục rồi đánh dấu chưa xong.

@@ -93,8 +93,7 @@ services:
     ports:
       - "7861:7861" # Gradio API trực tiếp (không qua backend)
 
-  # ViFastTts CPU giọng Ngọc Huyền (~10x realtime): image build tại chỗ từ docker/vifasttts
-  #   (cd docker/vifasttts && docker build -t hienanh/vifasttts-cpu:latest .)
+  # ViFastTts CPU giọng Ngọc Huyền (~10x realtime): image amd64+arm64 build từ docker/vifasttts
   vifast:
     image: hienanh/vifasttts-cpu:latest
     container_name: nextkloud-vifast
