@@ -30,8 +30,8 @@ VO = OnnxVocoder(f"{MODELS}/vocoder.onnx", provider="cpu")
 RATE = VO.sample_rate or int(AC.metadata.get("sample_rate", 24000))
 V2 = AC.metadata.get("arch") == "v2_slot5"
 SEM = threading.Semaphore(int(os.environ.get("WORKERS", "1")))
-# dấu - _ . giữa 2 chữ cái (Thought-Action, get_weather, config.yaml) -> tách thành từ riêng để đọc được
-_JOINER = re.compile(r"(?<=[^\W\d_])[-_.]+(?=[^\W\d_])")
+# dấu - _ . nối chữ với chữ/số (Thought-Action, get_weather, LLM-0727.pdf) -> tách thành từ riêng; số-số (3.5) giữ nguyên
+_JOINER = re.compile(r"(?<=[^\W_])[-_.]+(?=[^\W\d_])|(?<=[^\W\d_])[-_.]+(?=\d)")
 
 
 def prep(text: str) -> str:
