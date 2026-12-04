@@ -10,6 +10,7 @@ GET  /voices           -> map ngôn ngữ -> voice mặc định
 GET  /health           -> {"status": "ok"}
 """
 import asyncio
+import base64
 import hashlib
 import io
 import json
@@ -613,12 +614,36 @@ async def _make_vieneu(text: str, key: str) -> None:
             _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, wav))
 
 
-async def _make_vifast(text: str, key: str) -> None:
-    st, wav = await asyncio.to_thread(
-        _http, "POST", f"{VIFAST_URL}/synthesize", json.dumps({"text": text}).encode(), {"Content-Type": "application/json"}, 600
+async def _vifast_call(path: str, body: dict, wav: bool = True) -> bytes:
+    st, raw = await asyncio.to_thread(
+        _http, "POST", f"{VIFAST_URL}{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}, 600
     )
-    if st != 200 or wav[:4] != b"RIFF":
-        raise RuntimeError(f"vifast lỗi {st}: {wav[:200]!r}")
+    if st != 200 or (wav and raw[:4] != b"RIFF"):
+        raise RuntimeError(f"vifast{path} lỗi {st}: {raw[:200]!r}")
+    return raw
+
+
+async def _vieneu_part(text: str) -> bytes:
+    async with _vieneu_lock:
+        return await asyncio.to_thread(_vieneu_wav, text, VIENEU_VOICE)
+
+
+async def _vifast_mixed(text: str) -> bytes | None:
+    """Từ ViFast không đọc được (tiếng Anh lạ) -> VienEU cùng giọng Ngọc Huyền, ghép lại liền mạch. None = toàn tiếng Việt."""
+    runs = json.loads(await _vifast_call("/split", {"text": text}, wav=False))["runs"]
+    if not any(k == "en" for k, _ in runs):
+        return None
+    wavs = await asyncio.gather(*(_vieneu_part(t) if k == "en" else _vifast_call("/synthesize", {"text": t}) for k, t in runs))
+    parts = [{"wav": base64.b64encode(w).decode(), "text": t} for w, (_, t) in zip(wavs, runs)]
+    return await _vifast_call("/join", {"parts": parts})
+
+
+async def _make_vifast(text: str, key: str) -> None:
+    try:
+        wav = await _vifast_mixed(text)
+    except Exception:
+        wav = None  # VienEU/split lỗi -> ViFast đọc cả đoạn như cũ
+    wav = wav or await _vifast_call("/synthesize", {"text": text})
     _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, wav))
 
 
