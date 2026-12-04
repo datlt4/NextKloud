@@ -615,6 +615,10 @@ export const api = {
     return (await req("/api/tts/auto", { method: "DELETE", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<TtsAutoStatus>;
   },
   /** Tạm dừng / tiếp tục TTS tự động của 1 thư mục (dừng là bỏ ngang đoạn đang tạo). */
+  /** Xoá mp3 đã tạo của thư mục đang dừng để tạo lại toàn bộ khi tiếp tục. */
+  async ttsAutoRegen(path: string) {
+    return (await req("/api/tts/auto/regen", { method: "POST", headers: JSON_H, body: JSON.stringify({ path }) })).json() as Promise<TtsAutoStatus>;
+  },
   async ttsAutoPause(path: string, paused: boolean) {
     return (await req("/api/tts/auto/pause", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, paused }) })).json() as Promise<TtsAutoStatus>;
   },
@@ -876,9 +880,9 @@ export function hashText(s: string): string {
   return (h >>> 0).toString(16);
 }
 
-export type TtsEngine = "vieneu" | "edge";
+export type TtsEngine = "vieneu" | "vifast" | "edge";
 export interface TtsAutoStatus {
-  watches: { path: string; paused: boolean; engine: TtsEngine; files: number; scanning: number; editing: number; total: number; done: number }[];
+  watches: { path: string; paused: boolean; engine: TtsEngine; files: number; scanning: number; editing: number; total: number; done: number; rate: number }[];
   /** [file đang tạo, đoạn thứ mấy] */
   current: [string, number] | null;
   default_engine: TtsEngine;
@@ -888,7 +892,7 @@ const audioCache = new Map<string, string>();
 /** Engine mặc định của user (Cài đặt > TTS), hỏi server 1 lần. */
 let ttsPref: Promise<TtsEngine> | null = null;
 
-export async function speak(text: string, provider?: "auto" | "edge" | "google" | "vieneu", signal?: AbortSignal): Promise<string> {
+export async function speak(text: string, provider?: "auto" | "edge" | "google" | TtsEngine, signal?: AbortSignal): Promise<string> {
   // Qua backend proxy (/api/tts/*) để chạy được trên domain public,
   // không cần mở port 8016 ra ngoài.
   if (!provider && !pub && token()) {

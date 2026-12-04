@@ -380,6 +380,8 @@ function dirOf2(p: string) {
 }
 
 const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+/** Số đoạn TTS tạo cùng lúc (tải trước / đọc trước). */
+const TTS_PAR = 4;
 // chọn tốc độ trên player: giữ cho các đoạn sau đến khi reload; null = theo mặc định trong Settings
 const [pickedRate, setPickedRate] = createSignal<number | null>(null);
 const curRate = () => pickedRate() ?? ui().ttsRate;
@@ -629,10 +631,21 @@ export default function MarkdownView(props: {
     stopActiveVoice();
     setPlayingAll(true);
     try {
-      for (const b of list()) {
+      // tạo trước song song vài đoạn kế tiếp trong lúc đang đọc đoạn hiện tại
+      const items = list().filter((b) => b.kind === "speak" && b.text.trim());
+      const ahead = new Map<number, Promise<string>>();
+      const get = (i: number) => {
+        if (!ahead.has(i)) {
+          const p = speak(stripForSpeech(items[i].text));
+          p.catch(() => {});
+          ahead.set(i, p);
+        }
+        return ahead.get(i)!;
+      };
+      for (let i = 0; i < items.length; i++) {
         if (!playingAll()) break;
-        if (b.kind !== "speak" || !b.text.trim()) continue;
-        const url = await speak(stripForSpeech(b.text));
+        for (let j = i + 1; j < Math.min(items.length, i + TTS_PAR); j++) get(j);
+        const url = await get(i);
         await new Promise<void>((res) => {
           const a = new Audio(url);
           a.playbackRate = curRate();
@@ -656,26 +669,31 @@ export default function MarkdownView(props: {
     setPrepped(false);
     setPrePaused(false);
     preCancelled = false;
-    try {
-      for (let i = 0; i < items.length; i++) {
-        if (preCancelled) break;
+    // huỷ là dừng ngay mọi request đang chạy, không chờ xong đoạn hiện tại
+    const ctl = new AbortController();
+    preCtl = ctl;
+    let next = 0;
+    let done = 0;
+    // TTS_PAR đoạn song song
+    const worker = async () => {
+      while (!preCancelled && next < items.length) {
         while (prePaused() && !preCancelled) await new Promise((r) => setTimeout(r, 200));
         if (preCancelled) break;
-        // huỷ là dừng ngay cả request đang chạy, không chờ xong đoạn hiện tại
-        const ctl = new AbortController();
-        preCtl = ctl;
+        const i = next++;
         try {
           await speak(stripForSpeech(items[i].text), undefined, ctl.signal);
         } catch {
           /* bị huỷ hoặc lỗi mạng: bỏ qua */
-        } finally {
-          if (preCtl === ctl) preCtl = null;
         }
         if (preCancelled) break;
-        setPrepping([i + 1, items.length]);
+        setPrepping([++done, items.length]);
       }
+    };
+    try {
+      await Promise.all(Array.from({ length: Math.min(TTS_PAR, items.length) }, worker));
       if (!preCancelled) setPrepped(true);
     } finally {
+      if (preCtl === ctl) preCtl = null;
       setPrepping(null);
       setPrePaused(false);
     }

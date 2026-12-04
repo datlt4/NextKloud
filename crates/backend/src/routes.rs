@@ -153,6 +153,7 @@ pub fn api_router(state: AppState) -> Router {
         .route("/api/tts/synthesize", post(crate::tts::synthesize))
         .route("/api/tts/auto", get(crate::ttsauto::status).post(crate::ttsauto::add).delete(crate::ttsauto::remove))
         .route("/api/tts/auto/pause", post(crate::ttsauto::pause))
+        .route("/api/tts/auto/regen", post(crate::ttsauto::regen))
         .route("/api/tts/engine", get(crate::ttsauto::get_default).post(crate::ttsauto::set_engine))
         .route("/api/tts/editing", post(crate::ttsauto::editing))
         .route("/api/zip/list", get(crate::zip::list))

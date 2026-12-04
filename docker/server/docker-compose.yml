@@ -73,12 +73,15 @@ services:
       - TTS_RATE=+0%
       # Trong stack gọi qua tên service (tương đương 127.0.0.1:7861 trên mini PC).
       - VIENEU_URL=http://vieneu:7861
+      # ViFastTts (ONNX CPU, Ngọc Huyền) qua nginx chia việc mini/Jetson Nano
+      - VIFAST_URL=http://vifast-lb
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - /mnt/das_8tb/nextkloud_volume/tts:/data
     depends_on:
       - vieneu
+      - vifast-lb
 
   # Adapter VienEU TTS tiếng Việt (Gradio, CPU): giọng Ngọc Huyền.
   # Image build sẵn trên mini PC (hienanh/vieneu-cpu). Chạy lẻ trước đây thì xoá:
@@ -89,6 +92,30 @@ services:
     restart: unless-stopped
     ports:
       - "7861:7861" # Gradio API trực tiếp (không qua backend)
+
+  # ViFastTts CPU giọng Ngọc Huyền (~10x realtime): image build tại chỗ từ docker/vifasttts
+  #   (cd docker/vifasttts && docker build -t hienanh/vifasttts-cpu:latest .)
+  vifast:
+    image: hienanh/vifasttts-cpu:latest
+    container_name: nextkloud-vifast
+    restart: unless-stopped
+    cpus: 4
+    environment:
+      - NODE_NAME=mini
+      - VIFASTT_INTRA_THREADS=4
+      - WORKERS=1
+
+  # nginx chia việc: mini ~90%, Jetson Nano (docker/vifasttts/run-nano.sh) ~10%; nano đứt -> mini làm hết
+  vifast-lb:
+    image: nginx:1.27-alpine
+    container_name: nextkloud-vifast-lb
+    restart: unless-stopped
+    ports:
+      - "7862:80"
+    volumes:
+      - ./vifast-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - vifast
 
   # RustFS: S3-compatible, Apache-2.0 (thay MinIO community đã rời Docker Hub). Ghim version.
   rustfs:

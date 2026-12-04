@@ -2,14 +2,15 @@
 //! (kể cả file thêm sau). Đoạn chia + key cache do service TTS tính (`/plan`) để khớp đúng
 //! đoạn mà trình duyệt xin khi bấm nghe; mp3 đặt tên theo hash nội dung nên đoạn sửa thì tạo lại.
 //! File đang mở chế độ sửa (frontend báo nhịp `/api/tts/editing`) thì chờ sửa xong mới tạo.
-//! Mỗi thư mục tạm dừng/tiếp tục được và có engine riêng (vieneu|edge, chỉ đổi khi đang dừng).
-use std::collections::HashMap;
+//! Mỗi thư mục tạm dừng/tiếp tục được và có engine riêng (vieneu|vifast|edge, chỉ đổi khi đang dừng).
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio::task::{AbortHandle, JoinSet};
 use uuid::Uuid;
 
 use crate::index::like_escape;
@@ -30,7 +31,7 @@ struct Plan {
     paras: Vec<Para>,
 }
 
-/// Thư mục theo dõi; engine đã quy về vieneu|edge ('auto' = engine mặc định của user).
+/// Thư mục theo dõi; engine đã quy về vieneu|vifast|edge ('auto' = engine mặc định của user).
 struct Watch {
     user: Uuid,
     path: String,
@@ -41,9 +42,23 @@ struct Watch {
 #[derive(Default)]
 struct Shared {
     plans: HashMap<FileKey, Plan>,
-    /// (user, file) đang tạo + chỉ số đoạn
-    current: Option<(FileKey, usize)>,
+    /// đoạn đang tạo, theo key cache
+    running: HashMap<String, Run>,
+    /// đoạn vừa tạo xong (lúc xong, file) trong RATE_WIN: tính tốc độ đoạn/phút
+    done_log: VecDeque<(Instant, FileKey)>,
 }
+
+const RATE_WIN: Duration = Duration::from_secs(600);
+
+struct Run {
+    file: FileKey,
+    idx: usize,
+    engine: String,
+    abort: AbortHandle,
+}
+
+/// Số đoạn tạo cùng lúc (ViFast chia nhiều máy, edge/google qua mạng).
+const PAR: usize = 4;
 
 /// Nhịp "đang sửa" quá hạn này coi như đã thoát chế độ sửa (tab đóng ngang).
 const EDIT_TTL: Duration = Duration::from_secs(90);
@@ -62,14 +77,13 @@ fn wake() -> &'static tokio::sync::Notify {
     static W: OnceLock<tokio::sync::Notify> = OnceLock::new();
     W.get_or_init(tokio::sync::Notify::new)
 }
-/// Tạm dừng thư mục đang tạo: bỏ ngang đoạn hiện tại.
-fn cancel() -> &'static tokio::sync::Notify {
-    static C: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    C.get_or_init(tokio::sync::Notify::new)
-}
 
 fn engine_of(e: &str) -> &'static str {
-    if e == "edge" { "edge" } else { "vieneu" }
+    match e {
+        "edge" => "edge",
+        "vifast" => "vifast",
+        _ => "vieneu",
+    }
 }
 
 fn is_editing(k: &FileKey) -> bool {
@@ -81,7 +95,7 @@ fn under(prefix: &str, path: &str) -> bool {
 }
 
 const WATCH_SQL: &str = "SELECT w.user_id, w.path, w.paused,
-    CASE WHEN w.engine IN ('vieneu', 'edge') THEN w.engine ELSE COALESCE(d.engine, 'vieneu') END
+    CASE WHEN w.engine IN ('vieneu', 'vifast', 'edge') THEN w.engine ELSE COALESCE(d.engine, 'vieneu') END
     FROM tts_watch w LEFT JOIN tts_default_engine d ON d.user_id = w.user_id";
 
 async fn watches(s: &AppState, user: Option<Uuid>) -> Result<Vec<Watch>, sqlx::Error> {
@@ -174,9 +188,8 @@ struct Job {
 }
 
 /// Đoạn chưa có mp3 kế tiếp: theo thứ tự thư mục theo dõi -> file -> đoạn;
-/// bỏ thư mục đang dừng, file đang sửa, đoạn vừa hỏng.
-fn pick(ws: &[Watch], failed: &HashMap<String, Instant>) -> Option<Job> {
-    let sh = shared().lock().unwrap();
+/// bỏ thư mục đang dừng, file đang sửa, đoạn vừa hỏng, đoạn đang tạo.
+fn pick(sh: &Shared, ws: &[Watch], failed: &HashMap<String, Instant>) -> Option<Job> {
     for w in ws {
         let mut files: Vec<&FileKey> = sh.plans.keys().filter(|(fu, p)| *fu == w.user && under(&w.path, p)).collect();
         files.sort();
@@ -187,7 +200,7 @@ fn pick(ws: &[Watch], failed: &HashMap<String, Instant>) -> Option<Job> {
             }
             let pl = &sh.plans[k];
             for (i, p) in pl.paras.iter().enumerate() {
-                if !p.done && failed.get(&p.key).is_none_or(|t| t.elapsed() > RETRY) {
+                if !p.done && !sh.running.contains_key(&p.key) && failed.get(&p.key).is_none_or(|t| t.elapsed() > RETRY) {
                     return Some(Job { file: k.clone(), idx: i, text: p.text.clone(), key: p.key.clone(), engine: pl.engine.clone() });
                 }
             }
@@ -196,13 +209,28 @@ fn pick(ws: &[Watch], failed: &HashMap<String, Instant>) -> Option<Job> {
     None
 }
 
-/// Vòng nền: tạo từng đoạn một (VienEU chạy CPU 1 việc/lúc), hết việc thì ngủ tới khi có thay đổi.
+/// Tạo 1 đoạn rồi xác nhận đúng file cache (VienEU/ViFast lỗi rớt sang edge dự phòng thì chưa tính là xong).
+async fn synth_one(s: &AppState, j: &Job) -> bool {
+    // reuse=false: tạo đúng engine của thư mục (bản engine khác đã có cũng không tính)
+    if let Err(e) = tts_post(s, "synthesize", json!({ "text": j.text, "provider": j.engine, "reuse": false }), 600).await {
+        tracing::warn!("tts auto {} #{}: {e}", j.file.1, j.idx);
+        return false;
+    }
+    match tts_post(s, "cached", json!({ "keys": [&j.key] }), 30).await {
+        Ok(r) => r.json::<serde_json::Value>().await.ok().and_then(|v| v["done"][0].as_bool()).unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+/// Vòng nền: tạo song song tối đa PAR đoạn (VienEU chạy CPU 1 việc/lúc nên đi 1 mình),
+/// hết việc thì ngủ tới khi có thay đổi.
 pub fn spawn(s: AppState) {
     tokio::spawn(async move {
         let mut last = Instant::now() - Duration::from_secs(3600);
         let mut last_full = Instant::now();
         let mut failed: HashMap<String, Instant> = HashMap::new();
         let mut fails = 0u32;
+        let mut set: JoinSet<(String, bool)> = JoinSet::new();
         loop {
             // cache mp3 có LRU: 6 giờ kiểm lại toàn bộ trạng thái đã có/chưa
             let full = last_full.elapsed() > Duration::from_secs(6 * 3600);
@@ -214,43 +242,48 @@ pub fn spawn(s: AppState) {
                 }
             }
             let ws = watches(&s, None).await.unwrap_or_default();
-            let Some(Job { file: k, idx: i, text, key, engine }) = pick(&ws, &failed) else {
-                shared().lock().unwrap().current = None;
+            {
+                let mut sh = shared().lock().unwrap();
+                while sh.running.len() < PAR && !sh.running.values().any(|r| r.engine == "vieneu") {
+                    let Some(j) = pick(&sh, &ws, &failed) else { break };
+                    if j.engine == "vieneu" && !sh.running.is_empty() {
+                        break;
+                    }
+                    let s2 = s.clone();
+                    let (key, file, idx, engine) = (j.key.clone(), j.file.clone(), j.idx, j.engine.clone());
+                    let abort = set.spawn(async move {
+                        let ok = synth_one(&s2, &j).await;
+                        (j.key, ok)
+                    });
+                    sh.running.insert(key, Run { file, idx, engine, abort });
+                }
+            }
+            if set.is_empty() {
                 tokio::select! {
                     _ = wake().notified() => {}
                     _ = tokio::time::sleep(Duration::from_secs(60)) => {}
                 }
                 last = Instant::now() - Duration::from_secs(3600);
                 continue;
+            }
+            let r = tokio::select! {
+                r = set.join_next() => r,
+                // tiếp tục thư mục / sửa xong: nạp thêm việc vào chỗ trống
+                _ = wake().notified() => continue,
             };
-            shared().lock().unwrap().current = Some((k.clone(), i));
-            // reuse=false: tạo đúng engine của thư mục (bản engine kia đã có cũng không tính)
-            let synth = async {
-                match tts_post(&s, "synthesize", json!({ "text": text, "provider": engine, "reuse": false }), 600).await {
-                    Ok(r) => r.bytes().await.is_ok(),
-                    Err(e) => {
-                        tracing::warn!("tts auto {} #{i}: {e}", k.1);
-                        false
-                    }
-                }
-            };
-            let ok = tokio::select! {
-                ok = synth => ok,
-                _ = cancel().notified() => {
-                    shared().lock().unwrap().current = None;
-                    continue;
-                }
-            };
-            // xác nhận đúng file cache (VienEU lỗi rớt sang edge dự phòng thì chưa tính là xong)
-            let done = ok
-                && match tts_post(&s, "cached", json!({ "keys": [&key] }), 30).await {
-                    Ok(r) => r.json::<serde_json::Value>().await.ok().and_then(|v| v["done"][0].as_bool()).unwrap_or(false),
-                    Err(_) => false,
-                };
-            if done {
+            // Err = bị huỷ (tạm dừng thư mục): pause đã gỡ khỏi `running`
+            let Some(Ok((key, ok))) = r else { continue };
+            let run = shared().lock().unwrap().running.remove(&key);
+            if ok {
                 fails = 0;
                 failed.remove(&key);
                 let mut sh = shared().lock().unwrap();
+                if let Some(run) = run {
+                    sh.done_log.push_back((Instant::now(), run.file));
+                }
+                while sh.done_log.front().is_some_and(|(t, _)| t.elapsed() > RATE_WIN) {
+                    sh.done_log.pop_front();
+                }
                 for p in sh.plans.values_mut().flat_map(|p| p.paras.iter_mut()).filter(|p| p.key == key) {
                     p.done = true;
                 }
@@ -258,9 +291,11 @@ pub fn spawn(s: AppState) {
                 failed.insert(key, Instant::now());
                 fails += 1;
                 if fails >= 3 {
-                    // service TTS/VienEU đang hỏng: nghỉ thay vì dội request
+                    // service TTS đang hỏng: nghỉ thay vì dội request
                     fails = 0;
-                    shared().lock().unwrap().current = None;
+                    set.abort_all();
+                    while set.join_next().await.is_some() {}
+                    shared().lock().unwrap().running.clear();
                     tokio::time::sleep(RETRY).await;
                 }
             }
@@ -280,6 +315,8 @@ pub struct WatchStat {
     editing: usize,
     total: usize,
     done: usize,
+    /// tốc độ gần đây (đoạn/phút, 10 phút gần nhất); 0 = chưa đủ số liệu
+    rate: f64,
 }
 
 #[derive(Serialize)]
@@ -301,7 +338,14 @@ pub async fn status(State(s): State<AppState>, user: AuthUser) -> Result<Json<St
     for wt in watches(&s, Some(user.id)).await? {
         let files = md_files(&s, user.id, &wt.path).await?;
         let sh = shared().lock().unwrap();
-        let mut w = WatchStat { path: wt.path, paused: wt.paused, engine: wt.engine, files: files.len(), scanning: 0, editing: 0, total: 0, done: 0 };
+        let mut w = WatchStat { path: wt.path, paused: wt.paused, engine: wt.engine, files: files.len(), scanning: 0, editing: 0, total: 0, done: 0, rate: 0.0 };
+        let recent: Vec<Instant> =
+            sh.done_log.iter().filter(|(t, (u, p))| t.elapsed() <= RATE_WIN && *u == user.id && under(&w.path, p)).map(|(t, _)| *t).collect();
+        if recent.len() >= 2 {
+            // chia cho khoảng từ đoạn đầu (trong cửa sổ) tới giờ: mới chạy cũng không bị thấp
+            let span = recent[0].elapsed().as_secs_f64().max(10.0);
+            w.rate = recent.len() as f64 * 60.0 / span;
+        }
         for (p, md5) in files {
             let k = (user.id, p);
             match sh.plans.get(&k) {
@@ -320,7 +364,7 @@ pub async fn status(State(s): State<AppState>, user: AuthUser) -> Result<Json<St
         }
         out.push(w);
     }
-    let current = shared().lock().unwrap().current.as_ref().filter(|((u, _), _)| *u == user.id).map(|((_, p), i)| (p.clone(), i + 1));
+    let current = shared().lock().unwrap().running.values().filter(|r| r.file.0 == user.id).map(|r| (r.file.1.clone(), r.idx + 1)).min();
     Ok(Json(Status { watches: out, current, default_engine: default_engine(&s, user.id).await? }))
 }
 
@@ -360,12 +404,47 @@ pub async fn pause(State(s): State<AppState>, user: AuthUser, Json(b): Json<Paus
         return Err(AppError::NotFound("not watched".into()));
     }
     if b.paused {
-        let busy = shared().lock().unwrap().current.as_ref().is_some_and(|((u, p), _)| *u == user.id && under(&b.path, p));
-        if busy {
-            cancel().notify_waiters();
-        }
+        // bỏ ngang các đoạn đang tạo của thư mục này
+        shared().lock().unwrap().running.retain(|_, r| {
+            let hit = r.file.0 == user.id && under(&b.path, &r.file.1);
+            if hit {
+                r.abort.abort();
+            }
+            !hit
+        });
     } else {
         wake().notify_one();
+    }
+    status(State(s), user).await
+}
+
+/// Tạo lại toàn bộ thư mục (chỉ khi đang dừng): xoá mp3 đã tạo theo engine của thư mục, đánh dấu chưa xong.
+pub async fn regen(State(s): State<AppState>, user: AuthUser, Json(b): Json<PathBody>) -> Result<Json<Status>, AppError> {
+    let paused: Option<(bool,)> = sqlx::query_as("SELECT paused FROM tts_watch WHERE user_id = $1 AND path = $2")
+        .bind(user.id)
+        .bind(&b.path)
+        .fetch_optional(&s.db)
+        .await?;
+    match paused {
+        None => return Err(AppError::NotFound("not watched".into())),
+        Some((false,)) => return Err(AppError::Conflict("pause the folder before regenerating".into())),
+        _ => {}
+    }
+    let keys: Vec<String> = {
+        let sh = shared().lock().unwrap();
+        sh.plans
+            .iter()
+            .filter(|((u, p), _)| *u == user.id && under(&b.path, p))
+            .flat_map(|(_, pl)| pl.paras.iter().filter(|x| x.done).map(|x| x.key.clone()))
+            .collect()
+    };
+    for chunk in keys.chunks(2000) {
+        tts_post(&s, "forget", json!({ "keys": chunk }), 120).await.map_err(AppError::Internal)?;
+    }
+    for ((u, p), pl) in shared().lock().unwrap().plans.iter_mut() {
+        if *u == user.id && under(&b.path, p) {
+            pl.paras.iter_mut().for_each(|x| x.done = false);
+        }
     }
     status(State(s), user).await
 }
@@ -378,8 +457,8 @@ pub struct EngineBody {
 
 /// Đổi engine 1 thư mục (chỉ khi đang dừng) hoặc engine mặc định (không có `path`).
 pub async fn set_engine(State(s): State<AppState>, user: AuthUser, Json(b): Json<EngineBody>) -> Result<Json<Status>, AppError> {
-    if !matches!(b.engine.as_str(), "vieneu" | "edge") {
-        return Err(AppError::BadRequest("engine must be vieneu or edge".into()));
+    if !matches!(b.engine.as_str(), "vieneu" | "vifast" | "edge") {
+        return Err(AppError::BadRequest("engine must be vieneu, vifast or edge".into()));
     }
     match &b.path {
         Some(p) => {

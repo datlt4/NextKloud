@@ -1,9 +1,9 @@
-"""NextKloud TTS: VienEU (tiếng Việt, giọng Ngọc Huyền) + edge-tts (Microsoft), google dự phòng.
+"""NextKloud TTS: VienEU / ViFastTts (tiếng Việt, giọng Ngọc Huyền) + edge-tts (Microsoft), google dự phòng.
 
 POST /synthesize {"text": "...", "voice"?: "vi-VN-HoaiMyNeural", "rate"?: "+0%", "provider"?: "vieneu", "reuse"?: true}
   -> mp3 (cache theo hash nội dung). Không truyền voice = tự nhận EN/VI/ZH.
-  provider "vieneu" (= "auto", mặc định) | "edge": engine ưu tiên cho tiếng Việt; ngôn ngữ khác luôn edge.
-    VienEU lỗi -> rớt edge; edge lỗi -> google và ngược lại ("google": google trước).
+  provider "vieneu" (= "auto", mặc định) | "vifast" | "edge": engine ưu tiên cho tiếng Việt; ngôn ngữ khác luôn edge.
+    VienEU/ViFast lỗi -> rớt edge; edge lỗi -> google và ngược lại ("google": google trước).
   reuse (mặc định true): đoạn đã có mp3 của engine kia thì trả luôn, không tạo lại.
 GET  /detect?q=...     -> {"language": "vi"}
 GET  /voices           -> map ngôn ngữ -> voice mặc định
@@ -29,6 +29,8 @@ DEFAULT_RATE = os.environ.get("TTS_RATE", "+0%")
 # chạy lẻ ngoài docker thì dùng local của máy đó.
 VIENEU_URL = os.environ.get("VIENEU_URL", "http://127.0.0.1:7861").rstrip("/")
 VIENEU_VOICE = os.environ.get("VIENEU_VOICE", "Ngọc Huyền")
+# ViFastTts (ONNX CPU, Ngọc Huyền) sau nginx chia việc nhiều máy: không khóa, chạy song song được.
+VIFAST_URL = os.environ.get("VIFAST_URL", "http://127.0.0.1:7862").rstrip("/")
 # Adapter xử lý tuần tự 1 job/lúc: khóa chung để request sau chờ request trước.
 _vieneu_lock = asyncio.Lock()
 # Cache mp3 giới hạn dung lượng: quá thì xoá file lâu không nghe nhất (LRU theo mtime).
@@ -418,12 +420,12 @@ def _http(method: str, url: str, body: bytes | None = None, headers: dict | None
 
 
 def _wav_to_mp3(data: bytes) -> bytes:
-    """wav PCM 16-bit của VienEU -> mp3 64kbps (nhẹ ~10 lần, cùng định dạng cache với edge/google)."""
+    """wav PCM 16-bit của VienEU/ViFast -> mp3 64kbps (nhẹ ~10 lần, cùng định dạng cache với edge/google)."""
     import lameenc
 
     with wave.open(io.BytesIO(data)) as w:
         if w.getsampwidth() != 2:
-            raise RuntimeError(f"vieneu wav {w.getsampwidth() * 8}-bit, cần 16-bit")
+            raise RuntimeError(f"wav {w.getsampwidth() * 8}-bit, cần 16-bit")
         enc = lameenc.Encoder()
         enc.set_bit_rate(64)
         enc.set_in_sample_rate(w.getframerate())
@@ -506,7 +508,7 @@ class SynthBody(BaseModel):
     text: str
     voice: str = ""
     rate: str = ""
-    # "vieneu" (= "auto") | "edge": engine ưu tiên cho tiếng Việt; "google": ép google
+    # "vieneu" (= "auto") | "vifast" | "edge": engine ưu tiên cho tiếng Việt; "google": ép google
     provider: str = "auto"
     # có mp3 của engine kia rồi thì dùng luôn (nghe/tải trước); TTS tự động gửi false để tạo đúng engine
     reuse: bool = True
@@ -514,11 +516,15 @@ class SynthBody(BaseModel):
 
 def _engine(p: str) -> str:
     p = (p or "auto").lower()
-    return p if p in ("edge", "google") else "vieneu"
+    return p if p in ("edge", "google", "vifast") else "vieneu"
 
 
 def vieneu_key(text: str) -> str:
     return hashlib.sha256(f"vieneu|{VIENEU_VOICE}|{text}".encode()).hexdigest()
+
+
+def vifast_key(text: str) -> str:
+    return hashlib.sha256(f"vifast|Ngọc Huyền|{text}".encode()).hexdigest()
 
 
 def edge_key(text: str, lang: str, voice: str = "", rate: str = "") -> str:
@@ -527,7 +533,10 @@ def edge_key(text: str, lang: str, voice: str = "", rate: str = "") -> str:
 
 def cache_key(text: str, lang: str, engine: str = "vieneu") -> str:
     """Tên file cache (không đuôi) của đoạn đã strip_md khi tạo bằng `engine`."""
-    return vieneu_key(text) if lang == "vi" and _engine(engine) == "vieneu" else edge_key(text, lang)
+    e = _engine(engine)
+    if lang == "vi" and e == "vieneu":
+        return vieneu_key(text)
+    return vifast_key(text) if lang == "vi" and e == "vifast" else edge_key(text, lang)
 
 
 def _cached(key: str) -> bool:
@@ -562,6 +571,18 @@ def cached(b: CachedBody):
     return {"done": [bool(re.fullmatch(r"[0-9a-f]{64}", k)) and _cached(k) for k in b.keys]}
 
 
+@app.post("/forget")
+def forget(b: CachedBody):
+    """TTS tự động "tạo lại toàn bộ": xoá mp3 của các key."""
+    n = 0
+    for k in b.keys:
+        p = os.path.join(DATA, f"{k}.mp3")
+        if re.fullmatch(r"[0-9a-f]{64}", k) and os.path.exists(p):
+            os.remove(p)
+            n += 1
+    return {"removed": n}
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "nextkloud-tts"}
@@ -590,6 +611,15 @@ async def _make_vieneu(text: str, key: str) -> None:
         if not _cached(key):
             wav = await asyncio.to_thread(_vieneu_wav, text, VIENEU_VOICE)
             _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, wav))
+
+
+async def _make_vifast(text: str, key: str) -> None:
+    st, wav = await asyncio.to_thread(
+        _http, "POST", f"{VIFAST_URL}/synthesize", json.dumps({"text": text}).encode(), {"Content-Type": "application/json"}, 600
+    )
+    if st != 200 or wav[:4] != b"RIFF":
+        raise RuntimeError(f"vifast lỗi {st}: {wav[:200]!r}")
+    _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, wav))
 
 
 async def _make_edge(text: str, lang: str, voice: str, rate: str, out: str, google_first: bool = False) -> None:
@@ -647,16 +677,19 @@ async def synthesize(b: SynthBody):
                 raise HTTPException(502, f"tts failed: {e}")
         return _serve(key)
     ek = edge_key(text, lang, b.voice, b.rate)
-    vk = vieneu_key(text) if lang == "vi" and not b.voice else None
-    order = [k for k in ([vk, ek] if eng == "vieneu" else [ek, vk]) if k]
-    for k in order if b.reuse else order[:1]:
-        if _cached(k):
-            return _serve(k)
-    # Tạo bằng engine ưu tiên; VienEU lỗi -> rớt edge (vẫn có tiếng để nghe, TTS tự động sẽ thử lại sau).
-    if order[0] == vk:
+    neural = lang == "vi" and not b.voice
+    keys = {"vieneu": vieneu_key(text), "vifast": vifast_key(text)} if neural else {}
+    keys["edge"] = ek
+    pref = eng if eng in keys else "edge"
+    order = [pref] + [e for e in keys if e != pref]
+    for e in order if b.reuse else order[:1]:
+        if _cached(keys[e]):
+            return _serve(keys[e])
+    # Tạo bằng engine ưu tiên; VienEU/ViFast lỗi -> rớt edge (vẫn có tiếng để nghe, TTS tự động sẽ thử lại sau).
+    if pref != "edge":
         try:
-            await _make_vieneu(text, vk)
-            return _serve(vk)
+            await (_make_vieneu if pref == "vieneu" else _make_vifast)(text, keys[pref])
+            return _serve(keys[pref])
         except Exception:
             pass
     if not _cached(ek):
