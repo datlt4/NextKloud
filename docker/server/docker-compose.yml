@@ -71,17 +71,17 @@ services:
     environment:
       - LIBRETRANSLATE_URL=http://host.docker.internal:8015
       - TTS_RATE=+0%
-      # Trong stack gọi qua tên service (tương đương 127.0.0.1:7861 trên mini PC).
-      - VIENEU_URL=http://vieneu:7861
-      # ViFastTts (ONNX CPU, Ngọc Huyền) qua nginx chia việc mini/Jetson Nano
-      - VIFAST_URL=http://vifast-lb
+      # Qua nginx chung film-sub (fs-nginx :8080 trên mini): VienEU PC GPU ưu tiên, mini CPU dự phòng;
+      # ViFast chia mini ~90% / Jetson Nano ~10%.
+      - VIENEU_URL=http://host.docker.internal:8080
+      - VIFAST_URL=http://host.docker.internal:8080/vifast
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - /mnt/das_8tb/nextkloud_volume/tts:/data
     depends_on:
       - vieneu
-      - vifast-lb
+      - vifast
 
   # Adapter VienEU TTS tiếng Việt (Gradio, CPU): giọng Ngọc Huyền.
   # Image build sẵn trên mini PC (hienanh/vieneu-cpu). Chạy lẻ trước đây thì xoá:
@@ -103,18 +103,8 @@ services:
       - NODE_NAME=mini
       - VIFASTT_INTRA_THREADS=4
       - WORKERS=1
-
-  # nginx chia việc: mini ~90%, Jetson Nano (docker/vifasttts/run-nano.sh) ~10%; nano đứt -> mini làm hết
-  vifast-lb:
-    image: nginx:1.27-alpine
-    container_name: nextkloud-vifast-lb
-    restart: unless-stopped
     ports:
-      - "7862:80"
-    volumes:
-      - ./vifast-nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on:
-      - vifast
+      - "7862:7862" # fs-nginx (film-sub) gọi qua host, chia việc cùng Jetson Nano
 
   # RustFS: S3-compatible, Apache-2.0 (thay MinIO community đã rời Docker Hub). Ghim version.
   rustfs:
