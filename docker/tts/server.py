@@ -2,7 +2,7 @@
 
 POST /synthesize {"text": "...", "voice"?: "vi-VN-HoaiMyNeural", "rate"?: "+0%", "provider"?: "vieneu", "reuse"?: true}
   -> mp3 (cache theo hash nội dung). Không truyền voice = tự nhận EN/VI/ZH.
-  provider "vieneu" (= "auto", mặc định) | "vifast" | "edge": engine ưu tiên cho tiếng Việt; ngôn ngữ khác luôn edge.
+  provider "vieneu" (= "auto", mặc định) | "vifast" | "zerotts" | "edge": engine ưu tiên cho tiếng Việt; ngôn ngữ khác luôn edge.
     VienEU/ViFast lỗi -> rớt edge; edge lỗi -> google và ngược lại ("google": google trước).
   reuse (mặc định true): đoạn đã có mp3 của engine kia thì trả luôn, không tạo lại.
 GET  /detect?q=...     -> {"language": "vi"}
@@ -32,6 +32,9 @@ VIENEU_URL = os.environ.get("VIENEU_URL", "http://127.0.0.1:7861").rstrip("/")
 VIENEU_VOICE = os.environ.get("VIENEU_VOICE", "Ngọc Huyền")
 # ViFastTts (ONNX CPU, Ngọc Huyền) sau nginx chia việc nhiều máy: không khóa, chạy song song được.
 VIFAST_URL = os.environ.get("VIFAST_URL", "http://127.0.0.1:7862").rstrip("/")
+# ZeroTTS (giọng Mai Chi) chỉ chạy trên GPU của PC (docker/zerotts), qua nginx film-sub; tự cắt text dài và đọc tuần tự.
+ZEROTTS_URL = os.environ.get("ZEROTTS_URL", "http://127.0.0.1:7864").rstrip("/")
+ZEROTTS_VOICE = os.environ.get("ZEROTTS_VOICE", "maichi")
 # Adapter xử lý tuần tự 1 job/lúc: khóa chung để request sau chờ request trước.
 _vieneu_lock = asyncio.Lock()
 # Cache mp3 giới hạn dung lượng: quá thì xoá file lâu không nghe nhất (LRU theo mtime).
@@ -509,7 +512,7 @@ class SynthBody(BaseModel):
     text: str
     voice: str = ""
     rate: str = ""
-    # "vieneu" (= "auto") | "vifast" | "edge": engine ưu tiên cho tiếng Việt; "google": ép google
+    # "vieneu" (= "auto") | "vifast" | "zerotts" | "edge": engine ưu tiên cho tiếng Việt; "google": ép google
     provider: str = "auto"
     # có mp3 của engine kia rồi thì dùng luôn (nghe/tải trước); TTS tự động gửi false để tạo đúng engine
     reuse: bool = True
@@ -517,7 +520,7 @@ class SynthBody(BaseModel):
 
 def _engine(p: str) -> str:
     p = (p or "auto").lower()
-    return p if p in ("edge", "google", "vifast") else "vieneu"
+    return p if p in ("edge", "google", "vifast", "zerotts") else "vieneu"
 
 
 def vieneu_key(text: str) -> str:
@@ -526,6 +529,10 @@ def vieneu_key(text: str) -> str:
 
 def vifast_key(text: str) -> str:
     return hashlib.sha256(f"vifast|Ngọc Huyền|{text}".encode()).hexdigest()
+
+
+def zerotts_key(text: str) -> str:
+    return hashlib.sha256(f"zerotts|{ZEROTTS_VOICE}|{text}".encode()).hexdigest()
 
 
 def edge_key(text: str, lang: str, voice: str = "", rate: str = "") -> str:
@@ -537,6 +544,8 @@ def cache_key(text: str, lang: str, engine: str = "vieneu") -> str:
     e = _engine(engine)
     if lang == "vi" and e == "vieneu":
         return vieneu_key(text)
+    if lang == "vi" and e == "zerotts":
+        return zerotts_key(text)
     return vifast_key(text) if lang == "vi" and e == "vifast" else edge_key(text, lang)
 
 
@@ -648,6 +657,16 @@ async def _make_vifast(text: str, key: str) -> None:
     _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, wav))
 
 
+async def _make_zerotts(text: str, key: str) -> None:
+    st, raw = await asyncio.to_thread(
+        _http, "POST", f"{ZEROTTS_URL}/synthesize", json.dumps({"text": text, "voice": ZEROTTS_VOICE}).encode(),
+        {"Content-Type": "application/json"}, 900,
+    )
+    if st != 200 or raw[:4] != b"RIFF":
+        raise RuntimeError(f"zerotts lỗi {st}: {raw[:200]!r}")
+    _save(os.path.join(DATA, f"{key}.mp3"), await asyncio.to_thread(_wav_to_mp3, raw))
+
+
 async def _make_edge(text: str, lang: str, voice: str, rate: str, out: str, google_first: bool = False) -> None:
     """edge-tts lỗi thì sang Google Translate TTS ngay, và ngược lại; cả 2 hỏng thì thử lại 1 lượt sau 5s."""
     import edge_tts
@@ -704,17 +723,17 @@ async def synthesize(b: SynthBody):
         return _serve(key)
     ek = edge_key(text, lang, b.voice, b.rate)
     neural = lang == "vi" and not b.voice
-    keys = {"vieneu": vieneu_key(text), "vifast": vifast_key(text)} if neural else {}
+    keys = {"vieneu": vieneu_key(text), "vifast": vifast_key(text), "zerotts": zerotts_key(text)} if neural else {}
     keys["edge"] = ek
     pref = eng if eng in keys else "edge"
     order = [pref] + [e for e in keys if e != pref]
     for e in order if b.reuse else order[:1]:
         if _cached(keys[e]):
             return _serve(keys[e])
-    # Tạo bằng engine ưu tiên; VienEU/ViFast lỗi -> rớt edge (vẫn có tiếng để nghe, TTS tự động sẽ thử lại sau).
+    # Tạo bằng engine ưu tiên; VienEU/ViFast/ZeroTTS lỗi -> rớt edge (vẫn có tiếng để nghe, TTS tự động sẽ thử lại sau).
     if pref != "edge":
         try:
-            await (_make_vieneu if pref == "vieneu" else _make_vifast)(text, keys[pref])
+            await {"vieneu": _make_vieneu, "vifast": _make_vifast, "zerotts": _make_zerotts}[pref](text, keys[pref])
             return _serve(keys[pref])
         except Exception:
             pass

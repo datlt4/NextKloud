@@ -6,9 +6,9 @@ import { Icon } from "./icons";
 
 /** % với 1 chữ số thập phân. */
 const pct = (done: number, total: number) => (total ? (Math.floor((done / total) * 1000) / 10).toFixed(1) : "0.0");
-const ENGINES: TtsEngine[] = ["vieneu", "vifast", "edge"];
+const ENGINES: TtsEngine[] = ["vieneu", "vifast", "zerotts", "edge"];
 /** 2 model tiếng Việt cùng giọng Ngọc Huyền: tên giọng chỉ hiện ở tooltip. */
-const VOICE: Partial<Record<TtsEngine, string>> = { vieneu: "Ngọc Huyền", vifast: "Ngọc Huyền" };
+const VOICE: Partial<Record<TtsEngine, string>> = { vieneu: "Ngọc Huyền", vifast: "Ngọc Huyền", zerotts: "Mai Chi" };
 
 /** Chọn engine dạng nút bật (VienEU | Edge). */
 function EnginePick(props: { value: TtsEngine; disabled?: boolean; title?: string; onPick: (e: TtsEngine) => void }) {

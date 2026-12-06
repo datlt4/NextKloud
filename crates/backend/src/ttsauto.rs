@@ -2,7 +2,7 @@
 //! (kể cả file thêm sau). Đoạn chia + key cache do service TTS tính (`/plan`) để khớp đúng
 //! đoạn mà trình duyệt xin khi bấm nghe; mp3 đặt tên theo hash nội dung nên đoạn sửa thì tạo lại.
 //! File đang mở chế độ sửa (frontend báo nhịp `/api/tts/editing`) thì chờ sửa xong mới tạo.
-//! Mỗi thư mục tạm dừng/tiếp tục được và có engine riêng (vieneu|vifast|edge, chỉ đổi khi đang dừng).
+//! Mỗi thư mục tạm dừng/tiếp tục được và có engine riêng (vieneu|vifast|zerotts|edge, chỉ đổi khi đang dừng).
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -31,7 +31,7 @@ struct Plan {
     paras: Vec<Para>,
 }
 
-/// Thư mục theo dõi; engine đã quy về vieneu|vifast|edge ('auto' = engine mặc định của user).
+/// Thư mục theo dõi; engine đã quy về vieneu|vifast|zerotts|edge ('auto' = engine mặc định của user).
 struct Watch {
     user: Uuid,
     path: String,
@@ -82,6 +82,7 @@ fn engine_of(e: &str) -> &'static str {
     match e {
         "edge" => "edge",
         "vifast" => "vifast",
+        "zerotts" => "zerotts",
         _ => "vieneu",
     }
 }
@@ -95,7 +96,7 @@ fn under(prefix: &str, path: &str) -> bool {
 }
 
 const WATCH_SQL: &str = "SELECT w.user_id, w.path, w.paused,
-    CASE WHEN w.engine IN ('vieneu', 'vifast', 'edge') THEN w.engine ELSE COALESCE(d.engine, 'vieneu') END
+    CASE WHEN w.engine IN ('vieneu', 'vifast', 'zerotts', 'edge') THEN w.engine ELSE COALESCE(d.engine, 'vieneu') END
     FROM tts_watch w LEFT JOIN tts_default_engine d ON d.user_id = w.user_id";
 
 async fn watches(s: &AppState, user: Option<Uuid>) -> Result<Vec<Watch>, sqlx::Error> {
@@ -457,8 +458,8 @@ pub struct EngineBody {
 
 /// Đổi engine 1 thư mục (chỉ khi đang dừng) hoặc engine mặc định (không có `path`).
 pub async fn set_engine(State(s): State<AppState>, user: AuthUser, Json(b): Json<EngineBody>) -> Result<Json<Status>, AppError> {
-    if !matches!(b.engine.as_str(), "vieneu" | "vifast" | "edge") {
-        return Err(AppError::BadRequest("engine must be vieneu, vifast or edge".into()));
+    if !matches!(b.engine.as_str(), "vieneu" | "vifast" | "zerotts" | "edge") {
+        return Err(AppError::BadRequest("engine must be vieneu, vifast, zerotts or edge".into()));
     }
     match &b.path {
         Some(p) => {

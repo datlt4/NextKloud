@@ -880,7 +880,7 @@ export function hashText(s: string): string {
   return (h >>> 0).toString(16);
 }
 
-export type TtsEngine = "vieneu" | "vifast" | "edge";
+export type TtsEngine = "vieneu" | "vifast" | "zerotts" | "edge";
 export interface TtsAutoStatus {
   watches: { path: string; paused: boolean; engine: TtsEngine; files: number; scanning: number; editing: number; total: number; done: number; rate: number }[];
   /** [file đang tạo, đoạn thứ mấy] */

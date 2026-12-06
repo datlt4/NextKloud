@@ -75,6 +75,8 @@ services:
       # ViFast chia mini ~90% / Jetson Nano ~10%.
       - VIENEU_URL=http://host.docker.internal:8080
       - VIFAST_URL=http://host.docker.internal:8080/vifast
+      # ZeroTTS giọng Mai Chi: chỉ GPU của PC (docker/zerotts), fs-nginx trỏ thẳng sang PC, không có máy dự phòng
+      - ZEROTTS_URL=http://host.docker.internal:8080/zerotts
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
