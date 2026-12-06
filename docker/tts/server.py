@@ -439,9 +439,39 @@ def _wav_to_mp3(data: bytes) -> bytes:
     return enc.encode(pcm) + enc.flush()
 
 
+def _vieneu3_wav(text: str, voice: str) -> bytes:
+    """VienEU v3 Turbo lite trên GPU của PC (fs-nginx /vieneu3/, 16 ghế): mỗi câu 1 request, 16 câu song song, ghép lại."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(cue: str) -> bytes:
+        st, raw = _http("POST", f"{VIENEU_URL}/vieneu3/v1/audio/speech",
+                        json.dumps({"input": cue, "voice": voice, "response_format": "pcm"}).encode(),
+                        {"Content-Type": "application/json"}, 600)
+        if st != 200:
+            raise RuntimeError(f"vieneu3 lỗi {st}: {raw[:200]!r}")
+        return raw[: len(raw) // 2 * 2]
+
+    with ThreadPoolExecutor(16) as ex:
+        pcms = list(ex.map(one, _vieneu_cues(text)))
+    gap = b"\0\0" * int(48000 * 0.2)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes(gap.join(pcms))
+    return buf.getvalue()
+
+
 def _vieneu_wav(text: str, voice: str) -> bytes:
-    """Tổng hợp qua adapter VienEU (Gradio): upload SRT -> call wrapper_2 -> đợi SSE -> tải wav."""
+    """VienEU: bản lite trên GPU của PC nếu chạy, không thì adapter Gradio (CPU mini): upload SRT -> call wrapper_2 -> đợi SSE
+    -> tải wav."""
     import uuid as _uuid
+
+    try:
+        return _vieneu3_wav(text, voice)
+    except Exception as e:  # noqa: BLE001 - PC tắt / thiếu giọng -> Gradio
+        print(f"vieneu3 không dùng được, chuyển Gradio: {e}", flush=True)
 
     base = VIENEU_URL
     # 1. upload SRT
