@@ -6,6 +6,6 @@ RUN pip3 install --no-cache-dir zerotts==0.1.5 && pip3 uninstall -y onnxruntime 
     && pip3 install --no-cache-dir onnxruntime-gpu==1.20.2
 ENV HF_HOME=/models
 RUN python3 -c "from zerotts import resolve_model_dir; print(resolve_model_dir('zeroweight-ai/ZeroTTS'))"
-COPY server.py /app/server.py
+COPY server.py kvgpu.py /app/
 EXPOSE 7864
 CMD ["python3", "/app/server.py"]

@@ -8,7 +8,7 @@ khi model không chịu dừng (text vụn như "(\nx\n,\ny\n)" -> sinh tới 15
 vụn, cắt text thành đoạn ~ZT_CHUNK_SEC giây (chunking của zerotts), mỗi đoạn tối đa ~2x số frame ước theo độ dài chữ,
 đọc lần lượt 1 đoạn/lúc; arena CUDA chỉ xin đúng phần cần (kSameAsRequested) và bị chặn ở ZT_GPU_MEM_MB. Codec (giải
 mã cả đoạn audio 48 kHz 1 lượt, phần ăn VRAM nhất khi đọc) chạy CPU (ZT_CODEC_GPU=1 để đưa lên GPU). Đoạn nào vẫn hết
-VRAM thì chia đôi đọc lại.
+VRAM thì chia đôi đọc lại. KV cache giữ trên GPU giữa các frame (kvgpu.py, IO binding) thay vì chép qua numpy mỗi frame.
 """
 import io
 import json
@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 import onnxruntime as ort
+import kvgpu
 import zerotts.synthesizer as _zs
 from zerotts import ZeroTTS, normalize_vi_text
 from zerotts.audio import concat_with_silence
@@ -39,6 +40,8 @@ CUDA = ("CUDAExecutionProvider", {
     "cudnn_conv_algo_search": "HEURISTIC",  # EXHAUSTIVE thử thuật toán tốn workspace lớn
 })
 PROVIDERS = [CUDA, "CPUExecutionProvider"] if "CUDAExecutionProvider" in ort.get_available_providers() else ["CPUExecutionProvider"]
+if PROVIDERS[0] is CUDA:
+    kvgpu.patch()
 if os.environ.get("ZT_CODEC_GPU") != "1":
     _Codec = _zs.MossCodecDecoder
     _zs.MossCodecDecoder = lambda d, providers=None, **kw: _Codec(d, providers=["CPUExecutionProvider"], **kw)
