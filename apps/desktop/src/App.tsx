@@ -703,6 +703,20 @@ export default function App() {
 
   const crumbs = createMemo(() => prefix().split("/").filter(Boolean));
   // Thanh đường dẫn: con lăn dọc cuộn ngang (chuột không có lăn ngang), và luôn cuộn tới mục hiện tại.
+  // Chạm dòng phiên bản: hiện kích thước cửa sổ và safe-area thật (chẩn đoán bố cục trên iPhone).
+  const [diag, setDiag] = createSignal("");
+  const showDiag = () => {
+    if (diag()) return setDiag("");
+    const p = document.createElement("div");
+    p.style.cssText = "position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    document.body.append(p);
+    const c = getComputedStyle(p);
+    const safe = `${c.paddingTop}/${c.paddingRight}/${c.paddingBottom}/${c.paddingLeft}`;
+    p.remove();
+    const r = document.querySelector(".app")?.getBoundingClientRect();
+    const vv = window.visualViewport;
+    setDiag(`inner ${innerWidth}×${innerHeight} · client ${document.documentElement.clientWidth}×${document.documentElement.clientHeight} · screen ${screen.width}×${screen.height} · vv ${vv?.width}×${vv?.height} · .app y${r?.top}+${r?.height} · safe t/r/b/l ${safe} · dpr ${devicePixelRatio}`);
+  };
   let crumbsEl: HTMLElement | undefined;
   const crumbsRef = (el: HTMLElement) => {
     crumbsEl = el;
@@ -1469,7 +1483,8 @@ export default function App() {
                   </div>
                 </Show>
                 <Show when={srvVer()}>
-                  <div class="muted xs srv-ver">Server v{srvVer()}</div>
+                  <div class="muted xs srv-ver" onClick={showDiag}>App v{__APP_VERSION__} · Server v{srvVer()}</div>
+                  <Show when={diag()}><div class="muted xs srv-ver" style={{ "overflow-wrap": "anywhere" }}>{diag()}</div></Show>
                 </Show>
               </div>
             </aside>
