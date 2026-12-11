@@ -195,7 +195,7 @@ input { font: inherit; color: var(--text); }
 
 /* layout */
 .body { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 0 10px 10px; }
-.side { width: 232px; flex-shrink: 0; border-radius: var(--radius); display: flex; flex-direction: column; padding: 8px; }
+.side { width: 232px; flex-shrink: 0; border-radius: var(--radius); display: flex; flex-direction: column; padding: 8px; overflow-y: auto; overscroll-behavior: contain; }
 .side nav { display: flex; flex-direction: column; gap: 2px; }
 .side-sep { height: 1px; background: var(--line); margin: 8px 12px; flex-shrink: 0; }
 .bm-row { display: flex; align-items: center; }
@@ -753,7 +753,6 @@ details[open] > summary.callout-title::before { transform: rotate(90deg); }
   .side {
     position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: 260px; border-radius: 0 16px 16px 0;
     background: var(--surface); transform: translateX(-105%); transition: transform .2s ease; will-change: transform;
-    overflow-y: auto; overscroll-behavior: contain;
   }
   .side.open { transform: none; }
   .side-brand.only-mobile { display: block; padding: 10px 10px 14px; }
