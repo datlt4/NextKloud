@@ -124,7 +124,11 @@ input { font: inherit; color: var(--text); }
 /* Nền preset sáng ở chế độ tối: tối đi để chữ kem còn đọc được */
 :root[data-theme="dark"] .wall-light { filter: brightness(.32) saturate(.85); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) .wall-light { filter: brightness(.32) saturate(.85); } }
-.app { height: 100dvh; display: flex; flex-direction: column; }
+.app {
+  height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column;
+  /* tai thỏ / đồng hồ / vạch home của iPhone (=0 nơi không có) */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 
 /* Glass: nền đục; blur chỉ bật trên desktop (GPU yếu như A8 Star tốn khung hình) */
 .glass { background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -753,6 +757,7 @@ details[open] > summary.callout-title::before { transform: rotate(90deg); }
   .side {
     position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: 260px; border-radius: 0 16px 16px 0;
     background: var(--surface); transform: translateX(-105%); transition: transform .2s ease; will-change: transform;
+    padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .side.open { transform: none; }
   .side-brand.only-mobile { display: block; padding: 10px 10px 14px; }

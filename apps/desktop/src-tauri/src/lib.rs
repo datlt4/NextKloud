@@ -22,6 +22,40 @@ async fn set_server(state: State<'_, ProxyState>, url: String) -> Result<String,
     Ok(live.0.clone())
 }
 
+/// iOS: lúc khởi động khung WebView thấp hơn màn hình đúng bằng safe-area trên+dưới (dải đen dưới đáy)
+/// cho tới khi xoay máy. Ép khung phủ cả cửa sổ; thử vài lần vì layout đầu tiên chưa xong.
+#[cfg(target_os = "ios")]
+fn fix_ios_frame(app: tauri::AppHandle) {
+    use objc2::{encode::{Encode, Encoding}, runtime::AnyObject};
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect([f64; 4]);
+    unsafe impl Encode for Rect {
+        const ENCODING: Encoding = Encoding::Struct(
+            "CGRect",
+            &[Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]), Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double])],
+        );
+    }
+    tauri::async_runtime::spawn(async move {
+        use tauri::Manager;
+        for ms in [150u64, 600, 1500] {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            let Some(w) = app.get_webview_window("main") else { continue };
+            let _ = w.with_webview(|wv| unsafe {
+                let v = wv.inner() as *mut AnyObject;
+                let sup: *mut AnyObject = objc2::msg_send![v, superview];
+                let win: *mut AnyObject = objc2::msg_send![v, window];
+                if sup.is_null() || win.is_null() {
+                    return;
+                }
+                let wb: Rect = objc2::msg_send![win, bounds];
+                let r: Rect = objc2::msg_send![win, convertRect: wb, toView: sup];
+                let () = objc2::msg_send![v, setFrame: r];
+            });
+        }
+    });
+}
+
 fn secret() -> String {
     let mut b = [0u8; 16];
     rand::thread_rng().fill_bytes(&mut b);
@@ -44,6 +78,8 @@ pub fn run() {
         app.manage(ProxyState { proxy, live: tokio::sync::Mutex::new(live) });
         #[cfg(desktop)]
         sync::start(app.handle())?;
+        #[cfg(target_os = "ios")]
+        fix_ios_frame(app.handle().clone());
         Ok(())
     });
     #[cfg(desktop)]

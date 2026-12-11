@@ -1,6 +1,6 @@
 [package]
 name = "nextkloud"
-version = "0.1.92"
+version = "0.1.93"
 edition = "2021"
 license = "MIT"
 
@@ -29,6 +29,10 @@ tokio = { version = "1", features = ["time", "sync", "net", "rt-multi-thread", "
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+
+# iOS: sửa khung WebView lúc khởi động (xem fix_ios_frame)
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
 
 [profile.release]
 lto = true
