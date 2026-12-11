@@ -702,6 +702,25 @@ export default function App() {
   });
 
   const crumbs = createMemo(() => prefix().split("/").filter(Boolean));
+  // Thanh đường dẫn: con lăn dọc cuộn ngang (chuột không có lăn ngang), và luôn cuộn tới mục hiện tại.
+  let crumbsEl: HTMLElement | undefined;
+  const crumbsRef = (el: HTMLElement) => {
+    crumbsEl = el;
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      },
+      { passive: false },
+    );
+  };
+  createEffect(() => {
+    crumbs();
+    open();
+    requestAnimationFrame(() => crumbsEl && (crumbsEl.scrollLeft = crumbsEl.scrollWidth));
+  });
 
   const toggleSort = (key: SortKey) => {
     setSort((s) => ({ key, asc: s.key === key ? !s.asc : true }));
@@ -1613,7 +1632,7 @@ export default function App() {
                 </Show>
                 <input ref={fileInput} type="file" multiple hidden onChange={(e) => doUpload(e.currentTarget.files)} />
                 <input ref={dirInput} type="file" multiple hidden {...{ webkitdirectory: true }} onChange={(e) => doUpload(e.currentTarget.files)} />
-                <nav class="crumbs">
+                <nav class="crumbs" ref={crumbsRef}>
                   <button class="crumb" classList={{ drop: dropOn() === "", cur: pub() && !crumbs().length && !open() }} onClick={() => load("")} {...dropProps(() => "")}>
                     <Show when={pubLink()} fallback={<Icon name="home" size={16} />}>{(pl) => <><Icon name="users" size={15} /> {pl().meta.title}</>}</Show>
                   </button>
