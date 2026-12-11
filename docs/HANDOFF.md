@@ -688,3 +688,5 @@ card_links(card_id, url, title, image_url, fetched_at)          -- unfurl Open G
 - [ ] Thư mục lớn: DOM chỉ khoảng vài chục dòng; không tải toàn bộ danh sách; không giữ blob lớn trong RAM.
 - [ ] Sau deploy: health 200, log backend không có `ERROR`, đăng nhập và duyệt thư mục của `datlt4` vẫn chạy.
 - [ ] Báo cáo cho người dùng bằng tiếng Việt, ngắn gọn, kèm số đo thật (không ước lượng).
+
+- **Android (bật lại 12/12):** `.github/workflows/android.yml` build APK ký (secret `ANDROID_KEYSTORE_B64`/`ANDROID_KEYSTORE_PASS`, thiếu thì dùng key tạm), đính `nextkloud_android.apk` vào release mới nhất; `scripts/android-prepare.sh` + `src-tauri/android/MainActivity.kt` chỉnh project sinh ra (cleartext http, chừa thanh trạng thái đen). Job `nextkloud-android` trong IPA Resign Dashboard trên mabu-wg tự `adb install`. iOS vẫn bỏ.

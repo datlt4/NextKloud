@@ -1,7 +1,7 @@
 name: build
 
 # main -> :latest and :<version> (Docker Hub $DOCKERHUB_USERNAME/nextkloud).
-# Desktop/mobile releases come with the release workflow.
+# Desktop releases come with the release workflow, the Android APK with the android workflow.
 on:
   push:
     branches: [main]
