@@ -46,9 +46,12 @@ jobs:
       - name: Build APK
         run: |
           # The runner image ships the Android SDK, an NDK and JDK 17.
-          export JAVA_HOME="$JAVA_HOME_17_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          ../../scripts/android-prepare.sh
-          npx tauri android build --apk --target aarch64 --target armv7
+          set -o pipefail
+          {
+            export JAVA_HOME="$JAVA_HOME_17_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+            bash ../../scripts/android-prepare.sh
+            npx tauri android build --apk --target aarch64 --target armv7
+          } 2>&1 | tee android-build.log
       - name: Sign APK
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -65,6 +68,8 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $BT/zipalign -f 4 "$APK" aligned.apk
           $BT/apksigner sign --ks ks.jks --ks-pass pass:$PASS --out nextkloud_android.apk aligned.apk
+          # Plain-http servers (LAN, VPN) must stay reachable: fail if cleartext ended up off.
+          $BT/aapt dump xmltree nextkloud_android.apk AndroidManifest.xml | grep usesCleartextTraffic | tee /dev/stderr | grep -q '0xffffffff'
       - uses: actions/upload-artifact@v4
         with:
           name: nextkloud_android
@@ -77,3 +82,13 @@ jobs:
           TAG=$(gh release view --json tagName -q .tagName || true)
           if [ -z "$TAG" ]; then echo "::warning::no release yet, APK only in workflow artifacts"; exit 0; fi
           gh release upload "$TAG" nextkloud_android.apk --clobber
+      # Readable without signing in: gh release download ci-logs -p android-build.log
+      - name: Upload log
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test -f android-build.log || exit 0
+          gh release view ci-logs >/dev/null 2>&1 || gh release create ci-logs --prerelease --target "$GITHUB_SHA" --title "CI build logs" --notes "Mobile build logs."
+          gh release upload ci-logs android-build.log --clobber

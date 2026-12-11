@@ -62,7 +62,10 @@ jobs:
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "14.0"
         run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --lib --release --target aarch64-apple-ios
+          set -o pipefail
+          # custom-protocol: embed the web build (without it the app points at the dev server).
+          cargo build --manifest-path src-tauri/Cargo.toml --lib --release --target aarch64-apple-ios \
+            --features tauri/custom-protocol 2>&1 | tee ios-rust.log
           mkdir -p src-tauri/gen/apple/Externals/arm64/release
           cp src-tauri/target/aarch64-apple-ios/release/libnextkloud_lib.a src-tauri/gen/apple/Externals/arm64/release/libapp.a
           perl -pi -e 's/^(\s*shellScript = ).*xcode-script.*$/$1"true";/' src-tauri/gen/apple/*.xcodeproj/project.pbxproj
@@ -90,3 +93,13 @@ jobs:
           TAG=$(gh release view --json tagName -q .tagName || true)
           if [ -z "$TAG" ]; then echo "::warning::no release yet, IPA only in workflow artifacts"; exit 0; fi
           gh release upload "$TAG" nextkloud_ios_unsigned.ipa --clobber
+      - name: Upload log
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat ios-init.log ios-rust.log xcodebuild.log > ios-build.log 2>/dev/null || true
+          test -s ios-build.log || exit 0
+          gh release view ci-logs >/dev/null 2>&1 || gh release create ci-logs --prerelease --target "$GITHUB_SHA" --title "CI build logs" --notes "Mobile build logs."
+          gh release upload ci-logs ios-build.log --clobber
