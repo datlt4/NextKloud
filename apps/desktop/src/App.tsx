@@ -1,5 +1,5 @@
 import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup, onMount, Suspense } from "solid-js";
-import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, serverOrigin, setPubLink, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type XferOpts } from "./api";
+import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, realServer, syncServerProxy, serverOrigin, setPubLink, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type XferOpts } from "./api";
 import { syncFromServer, ui, wallCss } from "./background";
 import { ResetForm } from "./forms";
 import { LookDialog } from "./look";
@@ -76,7 +76,7 @@ const PAGE = 200;
 const ROW_H = 48;
 
 export default function App() {
-  const [server, setServer] = createSignal(serverOrigin());
+  const [server, setServer] = createSignal(realServer());
   const [username, setUsername] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [authed, setAuthed] = createSignal(!!localStorage.getItem("nk-token"));
@@ -570,6 +570,7 @@ export default function App() {
     setErr("");
     try {
       localStorage.setItem("nk-server", server());
+      await syncServerProxy();
       const r = await api.login(username(), password());
       localStorage.setItem("nk-token", r.token);
       if (r.must_reset) {

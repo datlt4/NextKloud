@@ -2,6 +2,7 @@ import { render } from "solid-js/web";
 import "./style.css";
 import "./sanitize";
 import App from "./App";
+import { syncServerProxy } from "./api";
 
 // Không bao giờ zoom cả trang web: Ctrl/⌘+lăn chuột, Ctrl/⌘ +/-/0, chụm 2 ngón.
 // Viewer ảnh/PDF tự bắt các cử chỉ này để zoom riêng đối tượng đang xem.
@@ -10,4 +11,5 @@ document.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && ["+", "=
 document.addEventListener("touchmove", (e) => e.touches.length > 1 && e.preventDefault(), { passive: false });
 for (const g of ["gesturestart", "gesturechange"]) document.addEventListener(g, (e) => e.preventDefault());
 
-render(() => <App />, document.getElementById("root")!);
+// iOS: proxy phải sẵn sàng trước khi App gọi server lần đầu
+syncServerProxy().catch(() => {}).finally(() => render(() => <App />, document.getElementById("root")!));

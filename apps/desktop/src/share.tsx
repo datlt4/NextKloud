@@ -1,5 +1,5 @@
 import { For, Show, Suspense, createResource, createSignal, lazy, onCleanup } from "solid-js";
-import { api, serverOrigin, type Entry, type LinkMeta, type ShareRow, type SharedItem } from "./api";
+import { api, realServer, type Entry, type LinkMeta, type ShareRow, type SharedItem } from "./api";
 import { fmtDate, fmtNum, t } from "./i18n";
 import { errText } from "./fileops";
 import { Icon } from "./icons";
@@ -29,7 +29,7 @@ export function ShareDialog(props: { path: string; owner?: string; myPerm?: stri
   };
   const userShares = () => (rows() ?? []).filter((r) => r.target);
   const links = () => (rows() ?? []).filter((r) => r.token);
-  const linkUrl = (t: string) => `${serverOrigin()}/#/s/${t}`;
+  const linkUrl = (t: string) => `${realServer()}/#/s/${t}`;
   const copyLink = async (t: string) => {
     try {
       await navigator.clipboard?.writeText(linkUrl(t));
