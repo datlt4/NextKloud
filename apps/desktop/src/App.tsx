@@ -55,6 +55,7 @@ import { PublicGate, ShareDialog, SharedPage } from "./share";
 import { VersionsDialog } from "./versions";
 import { SecretGate, SecretSettings } from "./secret";
 import { syncAuth } from "./foldersync";
+import { canSplit, splitOn, toggleSplit } from "./split";
 
 type SortKey = "name" | "size" | "modified";
 
@@ -1332,6 +1333,11 @@ export default function App() {
             </button>
             <Show when={pub()}>
               <a class="btn ghost sm" href="#/">{authed() ? t("pub.mine") : t("login.go")}</a>
+            </Show>
+            <Show when={canSplit() && !pub()}>
+              <button class="icon-btn" classList={{ on: splitOn() }} onClick={toggleSplit} title="Split view">
+                <Icon name="split" size={20} />
+              </button>
             </Show>
             <div class="menu-wrap" hidden={pub()}>
               <button class="avatar" onClick={(e) => {

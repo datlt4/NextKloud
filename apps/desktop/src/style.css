@@ -1220,3 +1220,12 @@ canvas.sh-thumb { object-fit: contain; }
 .kb-link-txt b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-label { align-self: center; padding: 0 4px; font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .85; }
 .lb-sep { width: 1px; align-self: stretch; margin: 6px 2px; background: rgba(255,255,255,.2); }
+
+/* Chia đôi màn hình (màn rộng): khung trái là app, khung phải là iframe cùng app */
+.split { display: flex; height: 100dvh; }
+.split-l { flex: 1; min-width: 0; position: relative; contain: layout; }
+.split-bar { flex: none; width: 8px; cursor: col-resize; touch-action: none; background: var(--line); opacity: .6; }
+.split-bar:hover { opacity: 1; }
+.split-r { flex: 1; min-width: 0; border: 0; height: 100%; background: transparent; }
+.icon-btn.on { background: var(--accent-soft, rgba(255,255,255,.12)); color: var(--accent, inherit); }
+.pane2 .side, .pane2 .hdr-brand, .pane2 .hdr .only-mobile, .pane2 .hdr .menu-wrap, .pane2 .fab { display: none !important; }

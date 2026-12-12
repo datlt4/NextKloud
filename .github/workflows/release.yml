@@ -1,12 +1,9 @@
 name: release
 
-# TẠM DỪNG (24/11, yêu cầu người dùng): release tự động đã tắt để khỏi tốn thời gian build installer.
-# Muốn mở lại: trả `on:` về push main + workflow_dispatch như cũ.
-# Hiện tại push main chỉ chạy build.yml (web + backend + Docker); web mới theo image `latest` trên mini.
-# Merging into main publishes apps/desktop/package.json's version, once: branch release/vX.Y.Z,
-# tag vX.Y.Z, desktop installers for every common OS/CPU (Linux, macOS, Windows).
-# No mobile builds (Android/iOS dropped 23/11).
-# Bump the version (scripts/set-version.sh) before merging, or nothing is released.
+# Chạy tay (Actions > release > Run workflow): bản desktop mọi hệ (Linux/macOS/Windows) + Android APK + iOS IPA (iPhone/iPad)
+# gom chung một release v<version> (version trong apps/desktop/package.json; bump bằng scripts/set-version.sh trước).
+# Push main chỉ chạy build.yml (web + backend + Docker) và mobile.yml (APK/IPA đính vào release v<version> kiểu "(mobile)").
+# Release (mobile) cùng version sẽ được dùng lại: desktop đính thêm vào, đổi tên, đánh dấu latest.
 on:
   workflow_dispatch:
 
@@ -30,7 +27,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v$(node -p "require('./apps/desktop/package.json').version")"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+          NAME=$(gh release view "$TAG" --json name -q .name 2>/dev/null || true)
+          if [ -n "$NAME" ] && [ "${NAME%"(mobile)"}" = "$NAME" ]; then
             echo "::notice::$TAG already released; bump the version to publish a new one"
           else
             echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -126,8 +124,16 @@ jobs:
           Compress-Archive -Path $exe.FullName -DestinationPath nextkloud_${{ matrix.name }}_portable.zip
           gh release upload "${{ needs.prepare.outputs.tag }}" nextkloud_${{ matrix.name }}_portable.zip --clobber
 
+  mobile:
+    needs: prepare
+    if: needs.prepare.outputs.tag
+    uses: ./.github/workflows/mobile.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets: inherit
+
   publish:
-    needs: [prepare, desktop]
+    needs: [prepare, desktop, mobile]
     if: ${{ !cancelled() && needs.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
@@ -179,5 +185,5 @@ jobs:
           script: |
             await github.rest.repos.updateRelease({
               owner: context.repo.owner, repo: context.repo.repo,
-              release_id: ${{ needs.prepare.outputs.id }}, draft: false, make_latest: "true",
+              release_id: ${{ needs.prepare.outputs.id }}, name: `NextKloud ${{ needs.prepare.outputs.tag }}`, draft: false, make_latest: "true",
             });

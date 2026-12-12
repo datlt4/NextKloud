@@ -1,11 +1,18 @@
-name: ios
+name: mobile
 
-# Unsigned device IPA attached to release v<version> (created if missing, becomes the latest) as nextkloud_ios_unsigned.ipa.
-# nextkloud-ios-resign.sh on mabu (launchd, job `nextkloud` in IPA Resign Dashboard) re-signs it with
-# the free Apple ID and installs it. The unsigned IPA needs no secrets.
+# Android APK + iOS IPA (unsigned) in one workflow, attached to release v<version> (created if missing, becomes the latest).
+# - push to main (app paths) or workflow_dispatch: builds both for the version in package.json.
+# - workflow_call from release.yml with `tag`: files go to that (draft) release.
+# IPA Resign Dashboard on mabu fetches them from the latest release: nextkloud_android.apk (job nextkloud-android, adb install)
+# and nextkloud_ios_unsigned.ipa (job nextkloud, re-signed with the free Apple ID).
+# Secrets ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS keep the Android signing key stable (updates keep data).
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -13,17 +20,90 @@ on:
       - apps/desktop/src-tauri/**
       - apps/desktop/package*.json
       - apps/desktop/index.html
-      - .github/workflows/ios.yml
+      - scripts/android-prepare.sh
+      - scripts/attach-mobile.sh
+      - .github/workflows/mobile.yml
 
 permissions:
   contents: write
 
 concurrency:
-  group: ios
+  group: mobile-${{ inputs.tag || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ipa:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-linux-android,armv7-linux-androideabi" }
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          key: android
+      - run: npm ci
+      - name: Build APK
+        run: |
+          # The runner image ships the Android SDK, an NDK and JDK 17.
+          set -o pipefail
+          {
+            export JAVA_HOME="$JAVA_HOME_17_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+            bash ../../scripts/android-prepare.sh
+            # Maven Central đôi khi trả 429 cho runner dùng chung: thử lại.
+            for i in 1 2 3; do
+              npx tauri android build --apk --target aarch64 --target armv7 && break
+              [ "$i" = 3 ] && exit 1
+              echo "build failed, retry $i in 60s"; sleep 60
+            done
+          } 2>&1 | tee android-build.log
+      - name: Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > ks.jks; PASS="$KEYSTORE_PASS"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_* secrets: throwaway key, the next build cannot update over this one"
+            PASS=nextkloud-ci
+            keytool -genkeypair -keystore ks.jks -storepass $PASS -keypass $PASS -alias nextkloud -keyalg RSA -validity 10000 -dname "CN=NextKloud"
+          fi
+          APK=$(find src-tauri/gen/android -name '*universal-release-unsigned.apk' | head -1)
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -f 4 "$APK" aligned.apk
+          $BT/apksigner sign --ks ks.jks --ks-pass pass:$PASS --out nextkloud_android.apk aligned.apk
+          # Plain-http servers (LAN, VPN) must stay reachable: fail if cleartext ended up off.
+          $BT/aapt dump xmltree nextkloud_android.apk AndroidManifest.xml | grep usesCleartextTraffic | tee /dev/stderr | grep -q '0xffffffff'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nextkloud_android
+          path: apps/desktop/nextkloud_android.apk
+      - name: Attach to release v<version>
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: bash ../../scripts/attach-mobile.sh nextkloud_android.apk ${{ inputs.tag }}
+      # Readable without signing in: gh release download ci-logs -p android-build.log
+      - name: Upload log
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test -f android-build.log || exit 0
+          gh release view ci-logs >/dev/null 2>&1 || gh release create ci-logs --prerelease --target "$GITHUB_SHA" --title "CI build logs" --notes "Mobile build logs."
+          gh release upload ci-logs android-build.log --clobber
+
+  ios:
     runs-on: macos-15
     defaults:
       run:
@@ -90,7 +170,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: bash ../../scripts/attach-mobile.sh nextkloud_ios_unsigned.ipa
+        run: bash ../../scripts/attach-mobile.sh nextkloud_ios_unsigned.ipa ${{ inputs.tag }}
       - name: Upload log
         if: always()
         env:

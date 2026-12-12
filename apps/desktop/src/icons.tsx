@@ -9,6 +9,7 @@ const P: Record<string, string> = {
   book: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
   text: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
   code: "M8 8l-5 4 5 4M16 8l5 4-5 4M14 4l-4 16",
+  split: "M4 5h16v14H4zM12 5v14",
   home: "M3 11l9-8 9 8M5 10v10h14V10",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
   plus: "M12 5v14M5 12h14",

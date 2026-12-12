@@ -1,7 +1,8 @@
 import { render } from "solid-js/web";
+import "./pane";
 import "./style.css";
 import "./sanitize";
-import App from "./App";
+import Root from "./split";
 import { syncServerProxy } from "./api";
 
 // Không bao giờ zoom cả trang web: Ctrl/⌘+lăn chuột, Ctrl/⌘ +/-/0, chụm 2 ngón.
@@ -12,4 +13,4 @@ document.addEventListener("touchmove", (e) => e.touches.length > 1 && e.preventD
 for (const g of ["gesturestart", "gesturechange"]) document.addEventListener(g, (e) => e.preventDefault());
 
 // iOS: proxy phải sẵn sàng trước khi App gọi server lần đầu
-syncServerProxy().catch(() => {}).finally(() => render(() => <App />, document.getElementById("root")!));
+syncServerProxy().catch(() => {}).finally(() => render(() => <Root />, document.getElementById("root")!));

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Gắn file build mobile (APK/IPA) vào release vX.Y.Z của phiên bản hiện tại, tạo mới nếu chưa có.
 # IPA Resign Dashboard / nextkloud-ios-resign.sh lấy bản mới từ release `latest` và so số version theo tên tag.
-# Cần: gh + GH_TOKEN, chạy trong checkout.
+# Dùng: attach-mobile.sh <file> [tag]. Cần: gh + GH_TOKEN, chạy trong checkout.
 set -euo pipefail
 F="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 cd "$(dirname "$0")/.."
+# Có tag truyền vào (gọi từ release.yml): release đó đã có sẵn (draft), chỉ cần đẩy file lên.
+if [ -n "${2:-}" ]; then gh release upload "$2" "$F" --clobber; exit; fi
 TAG="v$(node -p "require('./apps/desktop/package.json').version")"
 if ! gh release view "$TAG" >/dev/null 2>&1; then
   PREV=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
