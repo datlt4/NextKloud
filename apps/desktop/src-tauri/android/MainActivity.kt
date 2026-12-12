@@ -3,23 +3,25 @@ package com.nextkloud.app
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Biểu tượng thanh trạng thái màu sáng trên nền đen
+    enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
     super.onCreate(savedInstanceState)
-    // WebView nằm dưới thanh trạng thái/notch: chừa chỗ bằng padding, nền đen
-    WindowCompat.setDecorFitsSystemWindows(window, false)
-    window.statusBarColor = Color.BLACK
-    window.decorView.setBackgroundColor(Color.BLACK)
-    WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+    // Edge-to-edge bỏ qua adjustResize: tự giữ WebView giữa thanh trạng thái và bàn phím/thanh điều hướng.
+    // Trả về `insets` nguyên vẹn (không CONSUMED) để WebView vẫn nhận được thay đổi khi bàn phím đóng.
     val content = findViewById<View>(android.R.id.content)
+    content.setBackgroundColor(Color.BLACK)
     ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
-      val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-      v.setPadding(b.left, b.top, b.right, b.bottom)
-      WindowInsetsCompat.CONSUMED
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      v.setPadding(bars.left, bars.top, bars.right, maxOf(ime, bars.bottom))
+      insets
     }
   }
 }
