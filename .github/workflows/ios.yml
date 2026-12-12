@@ -1,6 +1,6 @@
 name: ios
 
-# Unsigned device IPA attached to the repo's latest release as nextkloud_ios_unsigned.ipa.
+# Unsigned device IPA attached to release v<version> (created if missing, becomes the latest) as nextkloud_ios_unsigned.ipa.
 # nextkloud-ios-resign.sh on mabu (launchd, job `nextkloud` in IPA Resign Dashboard) re-signs it with
 # the free Apple ID and installs it. The unsigned IPA needs no secrets.
 on:
@@ -86,14 +86,11 @@ jobs:
         with:
           name: nextkloud_ios_unsigned
           path: apps/desktop/nextkloud_ios_unsigned.ipa
-      - name: Attach to the latest release
+      - name: Attach to release v<version>
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          TAG=$(gh release view --json tagName -q .tagName || true)
-          if [ -z "$TAG" ]; then echo "::warning::no release yet, IPA only in workflow artifacts"; exit 0; fi
-          gh release upload "$TAG" nextkloud_ios_unsigned.ipa --clobber
+        run: bash ../../scripts/attach-mobile.sh nextkloud_ios_unsigned.ipa
       - name: Upload log
         if: always()
         env:

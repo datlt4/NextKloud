@@ -1,6 +1,6 @@
 name: android
 
-# Signed APK (arm64 + armv7) attached to the repo's latest release as nextkloud_android.apk.
+# Signed APK (arm64 + armv7) attached to release v<version> (created if missing, becomes the latest) as nextkloud_android.apk.
 # IPA Resign Dashboard on mabu (job nextkloud-android) fetches it from there and adb-installs it.
 # Secrets ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASS keep the signing key stable (updates keep data).
 on:
@@ -74,14 +74,11 @@ jobs:
         with:
           name: nextkloud_android
           path: apps/desktop/nextkloud_android.apk
-      - name: Attach to the latest release
+      - name: Attach to release v<version>
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          TAG=$(gh release view --json tagName -q .tagName || true)
-          if [ -z "$TAG" ]; then echo "::warning::no release yet, APK only in workflow artifacts"; exit 0; fi
-          gh release upload "$TAG" nextkloud_android.apk --clobber
+        run: bash ../../scripts/attach-mobile.sh nextkloud_android.apk
       # Readable without signing in: gh release download ci-logs -p android-build.log
       - name: Upload log
         if: always()
