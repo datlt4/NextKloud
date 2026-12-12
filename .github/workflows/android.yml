@@ -50,7 +50,12 @@ jobs:
           {
             export JAVA_HOME="$JAVA_HOME_17_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
             bash ../../scripts/android-prepare.sh
-            npx tauri android build --apk --target aarch64 --target armv7
+            # Maven Central đôi khi trả 429 cho runner dùng chung: thử lại.
+            for i in 1 2 3; do
+              npx tauri android build --apk --target aarch64 --target armv7 && break
+              [ "$i" = 3 ] && exit 1
+              echo "build failed, retry $i in 60s"; sleep 60
+            done
           } 2>&1 | tee android-build.log
       - name: Sign APK
         env:
