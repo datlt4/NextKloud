@@ -64,8 +64,9 @@ jobs:
         run: |
           set -o pipefail
           # custom-protocol: embed the web build (without it the app points at the dev server).
+          # devtools: WebView inspectable from Safari / pymobiledevice3 (debugging layout on a real iPhone).
           cargo build --manifest-path src-tauri/Cargo.toml --lib --release --target aarch64-apple-ios \
-            --features tauri/custom-protocol 2>&1 | tee ios-rust.log
+            --features tauri/custom-protocol,tauri/devtools 2>&1 | tee ios-rust.log
           mkdir -p src-tauri/gen/apple/Externals/arm64/release
           cp src-tauri/target/aarch64-apple-ios/release/libnextkloud_lib.a src-tauri/gen/apple/Externals/arm64/release/libapp.a
           perl -pi -e 's/^(\s*shellScript = ).*xcode-script.*$/$1"true";/' src-tauri/gen/apple/*.xcodeproj/project.pbxproj
