@@ -1236,3 +1236,6 @@ canvas.sh-thumb { object-fit: contain; }
 .pane2 .wall, .pane2 .wall-dim, .pane2 .hdr, .pane2 .side, .pane2 .scrim { display: none !important; }
 .pane2 .app { padding: 0; }
 .pane2 .body { padding: 0; }
+/* Khung phải đang focus: sidebar tô mục đang mở của khung đó */
+.side.mir .nav.active:not(.mir-on) { background: transparent; color: inherit; font-weight: 500; }
+.side.mir .nav.mir-on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
