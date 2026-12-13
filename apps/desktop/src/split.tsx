@@ -14,6 +14,11 @@ export const splitOn = () => canSplit() && on();
 export function toggleSplit() {
   const v = !on();
   if (v) setSrc(paneUrl()); // khung phải mở đúng thư mục đang xem ở khung trái
+  else if (focused() === 2) {
+    // Tắt chia đôi: giữ khung đang focus. Khung phải thắng thì khung trái chuyển sang đúng chỗ của nó.
+    const h = document.querySelector<HTMLIFrameElement>("iframe.split-r")?.contentWindow?.location.hash;
+    if (h) location.hash = h;
+  }
   setOn(v);
   setFocused(1);
   localStorage.setItem("nk-split", v ? "1" : "0");
