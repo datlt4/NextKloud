@@ -9,4 +9,8 @@ if (IN_PANE) {
     }
   } catch {}
   document.documentElement.classList.add("pane2");
+  // Báo khung cha: khung này đang được focus (để vẽ viền nổi bật)
+  const tell = () => window.parent.postMessage({ nkPane: "focus" }, location.origin);
+  addEventListener("pointerdown", tell, true);
+  addEventListener("focusin", tell, true);
 }

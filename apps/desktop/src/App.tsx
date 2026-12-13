@@ -55,7 +55,7 @@ import { PublicGate, ShareDialog, SharedPage } from "./share";
 import { VersionsDialog } from "./versions";
 import { SecretGate, SecretSettings } from "./secret";
 import { syncAuth } from "./foldersync";
-import { canSplit, splitOn, toggleSplit } from "./split";
+import { SplitRight, canSplit, focused, frac, setFocused, splitOn, toggleSplit, useSplit } from "./split";
 
 type SortKey = "name" | "size" | "modified";
 
@@ -77,6 +77,8 @@ const PAGE = 200;
 const ROW_H = 48;
 
 export default function App() {
+  useSplit();
+  let panesEl!: HTMLDivElement;
   const [server, setServer] = createSignal(realServer());
   const [username, setUsername] = createSignal("");
   const [password, setPassword] = createSignal("");
@@ -1495,7 +1497,8 @@ export default function App() {
               </div>
             </aside>
 
-            <main class="panel glass" classList={{ dropping: dropping() }} {...panelDrop}>
+            <div class="panes" classList={{ two: splitOn() }} ref={panesEl}>
+            <main class="panel glass" classList={{ dropping: dropping(), focus: splitOn() && focused() === 1 }} style={splitOn() ? { flex: "none", width: `calc(${frac() * 100}% - 5px)` } : undefined} onPointerDown={() => setFocused(1)} {...panelDrop}>
               <Show when={updateState.info() && !updateState.done()}>
                 <div class="banner up-banner">
                   <span>{t("up.found", { v: updateState.info()!.version })}</span>
@@ -1946,6 +1949,8 @@ export default function App() {
               </Show>
               </Show>
             </main>
+            <SplitRight box={() => panesEl} />
+            </div>
           </div>
 
           <Show when={noPrev()}>
