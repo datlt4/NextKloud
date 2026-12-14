@@ -155,6 +155,9 @@ async fn refresh(s: &AppState, full: bool) {
             .map(|(k, (_, eng))| (k.clone(), eng.clone()))
             .collect()
     };
+    let mut replanned = 0usize;
+    let mut lost = 0usize; // đoạn từng xong nay mất: md5/engine giữ nguyên mà done giảm (cache bị prune)
+    let mut changed = 0usize; // file đổi nội dung/engine
     for (k, engine) in stale {
         let body: Option<(String, String)> = sqlx::query_as("SELECT body, md5(body) FROM file_text WHERE user_id = $1 AND path = $2")
             .bind(k.0)
@@ -164,19 +167,36 @@ async fn refresh(s: &AppState, full: bool) {
             .ok()
             .flatten();
         let Some((body, md5)) = body else { continue };
+        // Giữ trạng thái cũ để phân biệt mất đoạn do prune với đổi nội dung.
+        let old = shared().lock().unwrap().plans.get(&k).map(|p| (p.md5.clone(), p.engine.clone(), p.paras.iter().filter(|x| x.done).count()));
         let r = match tts_post(s, "plan", json!({ "md": body, "engine": engine }), 120).await {
             Ok(r) => r.json::<serde_json::Value>().await.map_err(|e| e.to_string()),
             Err(e) => Err(e),
         };
         match r.and_then(|v| serde_json::from_value::<Vec<Para>>(v["paras"].clone()).map_err(|e| e.to_string())) {
             Ok(paras) => {
+                let new_done = paras.iter().filter(|x| x.done).count();
+                match old {
+                    Some((omd5, oeng, odone)) if omd5 == md5 && oeng == engine => {
+                        lost += odone.saturating_sub(new_done);
+                    }
+                    Some(_) => changed += 1,
+                    None => {}
+                }
+                replanned += 1;
                 shared().lock().unwrap().plans.insert(k, Plan { md5, engine, paras });
             }
             Err(e) => {
                 tracing::warn!("tts auto plan {}: {e}", k.1);
+                if full && replanned > 0 {
+                    tracing::warn!("tts auto full refresh (dở dang): {replanned} file, mất {lost} đoạn đã xong (cache bị prune?), {changed} file đổi nội dung/engine");
+                }
                 return; // service TTS lỗi: lần sau thử lại
             }
         }
+    }
+    if full && replanned > 0 {
+        tracing::warn!("tts auto full refresh: {replanned} file, mất {lost} đoạn đã xong (cache bị prune?), {changed} file đổi nội dung/engine");
     }
 }
 

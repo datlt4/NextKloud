@@ -71,6 +71,8 @@ services:
     environment:
       - LIBRETRANSLATE_URL=http://host.docker.internal:8015
       - TTS_RATE=+0%
+      # Cache mp3 50GB (tổng đoạn auto ~130k, ~10GB+; 5GB mặc định gây prune xoá file cũ rồi gen lại vòng lặp).
+      - TTS_CACHE_MAX_MB=51200
       # Qua nginx chung film-sub (fs-nginx :8080 trên mini): VienEU PC GPU ưu tiên, mini CPU dự phòng;
       # ViFast chia mini ~90% / Jetson Nano ~10%.
       - VIENEU_URL=http://host.docker.internal:8080

@@ -53,14 +53,20 @@ def prune_cache() -> None:
                 total += st.st_size
     if total <= CACHE_MAX:
         return
+    before = total
+    removed = 0
     for _, size, path in sorted(files):  # cũ nhất trước
         try:
             os.remove(path)
         except OSError:
             continue
         total -= size
+        removed += 1
         if total <= CACHE_MAX * 0.9:
             break
+    print(f"tts prune: xoá {removed} file ({(before - total) / 1048576:.1f}MB), "
+          f"tổng {before / 1073741824:.2f}GB -> {total / 1073741824:.2f}GB "
+          f"(giới hạn {CACHE_MAX / 1073741824:.1f}GB)", flush=True)
 
 
 def _note_new() -> None:
