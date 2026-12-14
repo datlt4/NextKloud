@@ -1,11 +1,13 @@
 name: release
 
-# Chạy tay (Actions > release > Run workflow): bản desktop mọi hệ (Linux/macOS/Windows) + Android APK + iOS IPA (iPhone/iPad)
+# Chạy tay (Actions > release > Run workflow) hoặc push tag rel-*: bản desktop mọi hệ (Linux/macOS/Windows) + Android APK + iOS IPA (iPhone/iPad)
 # gom chung một release v<version> (version trong apps/desktop/package.json; bump bằng scripts/set-version.sh trước).
 # Push main chỉ chạy build.yml (web + backend + Docker) và mobile.yml (APK/IPA đính vào release v<version> kiểu "(mobile)").
 # Release (mobile) cùng version sẽ được dùng lại: desktop đính thêm vào, đổi tên, đánh dấu latest.
 on:
   workflow_dispatch:
+  push:
+    tags: ["rel-*"]   # git tag rel-<bất kỳ> && git push origin rel-<bất kỳ>: kích release mà không cần mở GitHub
 
 permissions:
   contents: write
