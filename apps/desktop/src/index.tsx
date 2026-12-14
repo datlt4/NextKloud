@@ -1,4 +1,5 @@
 import { render } from "solid-js/web";
+import "./pathroute";
 import "./pane";
 import "./style.css";
 import "./sanitize";
