@@ -175,6 +175,12 @@ impl Store {
         quota: &mut Quota,
     ) -> Result<i64, StoreError> {
         let tmp = self.stage_path(user, id);
+        // Upload rỗng (New txt/drawio/excalidraw tạo với nội dung ""): không có chunk
+        // nào nên chưa có file staging -> tạo file rỗng thay vì báo NotFound.
+        if size == 0 && std::fs::metadata(&tmp).is_err() {
+            std::fs::create_dir_all(tmp.parent().unwrap())?;
+            std::fs::write(&tmp, [])?;
+        }
         let staged = std::fs::metadata(&tmp).map(|m| m.len()).map_err(|_| StoreError::NotFound)?;
         if staged != size {
             return Err(StoreError::Conflict(format!("incomplete: staged {staged}, want {size}")));
@@ -308,6 +314,21 @@ pub mod tests {
     async fn fs_upload_list_delete() {
         let (s, u) = tmp_store("up");
         upload_roundtrip(s, u).await;
+    }
+
+    /// Upload rỗng (New txt/drawio/excalidraw, size 0, không chunk nào): complete phải tạo
+    /// file rỗng thay vì NotFound "not found".
+    #[tokio::test]
+    async fn empty_upload_completes() {
+        let (s, u) = tmp_store("empty");
+        let mut q = Quota::new(100, 0);
+        s.complete(u, "id0", "blank.excalidraw", 0, None, &mut q).await.unwrap();
+        assert_eq!(q.used_bytes, 0);
+        assert!(!s.stage_path(u, "id0").exists());
+        let body = s.op.read(&s.key(u, "blank.excalidraw").unwrap()).await.unwrap().to_vec();
+        assert!(body.is_empty());
+        // size != 0 mà thiếu staging vẫn lỗi như cũ
+        assert!(s.complete(u, "id1", "missing.bin", 5, None, &mut q).await.is_err());
     }
 
     #[tokio::test]
