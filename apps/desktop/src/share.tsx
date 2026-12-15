@@ -163,9 +163,16 @@ export function SharedPage(props: { onError: (m: string) => void }) {
       props.onError(errText(err));
     }
   };
-  const saveCopy = (path: string) => {
+  const [saving, setSaving] = createSignal(false);
+  const saveCopy = async (path: string) => {
     const to = prompt(t("sh.savePrompt"), path.split("/").pop() ?? "bản sao");
-    if (to?.trim()) run(() => api.saveCopy(sel()!.owner_id, path, to.trim()));
+    if (!to?.trim() || saving()) return;
+    setSaving(true);
+    try {
+      await run(() => api.saveCopy(sel()!.owner_id, path, to.trim()));
+    } finally {
+      setSaving(false);
+    }
   };
   const newFolder = () => {
     const n = prompt(t("f.newFolderPrompt"))?.trim();
@@ -226,7 +233,7 @@ export function SharedPage(props: { onError: (m: string) => void }) {
             <button class="btn ghost sm" onClick={() => fileInput.click()}><Icon name="upload" size={15} /> {t("c.upload")}</button>
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => { up(e.currentTarget.files); e.currentTarget.value = ""; }} />
           </Show>
-          <button class="btn ghost sm" onClick={() => saveCopy(abs())} title={t("sh.saveDirTip")}><Icon name="copy" size={15} /> {t("sh.saveCopy")}</button>
+          <button class="btn ghost sm" disabled={saving()} onClick={() => saveCopy(abs())} title={t("sh.saveDirTip")}><Show when={saving()} fallback={<Icon name="copy" size={15} />}><span class="spin" /></Show> {saving() ? t("sh.saving") : t("sh.saveCopy")}</button>
         </div>
         <Show when={!(term() ? hits.loading : page.loading)} fallback={<p class="muted pad">{t("c.loading")}</p>}>
           <div class="sh-list">
