@@ -806,6 +806,12 @@ export default function App() {
 
   /** Mở file tại 1 vị trí annotation ("b12" đoạn md, "p3" trang pdf), từ trang Ghi chú. */
   const openAt = async (path: string, mark: string) => {
+    // ghi chú của file người khác chia sẻ lưu dạng "@<owner>/<path>"
+    const sh = /^@[0-9a-f-]{36}\/(.*)$/.exec(path);
+    if (sh) {
+      path = sh[1];
+      if (!inShared()) await enterShared("");
+    }
     await load(parentOf(path));
     const name = path.split("/").pop() ?? path;
     const kind = viewerKind(name);

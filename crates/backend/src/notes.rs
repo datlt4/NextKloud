@@ -67,14 +67,23 @@ pub struct ListQuery {
     pub path: Option<String>,
     /// Không có path: mọi ghi chú của user (lọc theo trạng thái), dùng cho trang "Ghi chú".
     pub state: Option<String>,
+    /// File của người khác chia sẻ cho tôi (chỉ cần quyền xem): ghi chú vẫn lưu ở tài khoản tôi.
+    pub owner: Option<Uuid>,
+}
+
+/// Khoá lưu: path thường, hoặc "@<owner>/<path>" cho file người khác chia sẻ (không trùng file của tôi).
+fn key(me: Uuid, owner: Uuid, path: &str) -> String {
+    if owner == me { path.to_string() } else { format!("@{owner}/{path}") }
 }
 
 pub async fn list(State(s): State<AppState>, user: AuthUser, Query(q): Query<ListQuery>) -> Result<Json<Vec<Annotation>>, AppError> {
     let rows = match q.path {
         Some(p) => {
+            let p = clean_path(&p)?;
+            let oid = crate::shares::resolve(&s.db, user.id, q.owner, &p, false).await?;
             sqlx::query_as(&format!("SELECT {COLS} FROM annotations WHERE user_id = $1 AND path = $2 ORDER BY created_at"))
                 .bind(user.id)
-                .bind(clean_path(&p)?)
+                .bind(key(user.id, oid, &p))
                 .fetch_all(&s.db)
                 .await?
         }
@@ -104,6 +113,7 @@ pub struct CreateBody {
     pub quote: String,
     #[serde(default)]
     pub body: String,
+    pub owner: Option<Uuid>,
 }
 
 fn check(kind: Option<&str>, state: Option<&str>, body: Option<&str>, quote: Option<&str>) -> Result<(), AppError> {
@@ -131,8 +141,9 @@ async fn get(db: &PgPool, user: Uuid, id: Uuid) -> Result<Annotation, AppError> 
 pub async fn create(State(s): State<AppState>, user: AuthUser, Json(b): Json<CreateBody>) -> Result<(StatusCode, Json<Annotation>), AppError> {
     check(Some(&b.kind), None, Some(&b.body), Some(&b.quote))?;
     let path = clean_path(&b.path)?;
+    let oid = crate::shares::resolve(&s.db, user.id, b.owner, &path, false).await?;
     let exists: Option<(bool,)> = sqlx::query_as("SELECT is_dir FROM files WHERE user_id = $1 AND path = $2")
-        .bind(user.id)
+        .bind(oid)
         .bind(&path)
         .fetch_optional(&s.db)
         .await?;
@@ -146,7 +157,7 @@ pub async fn create(State(s): State<AppState>, user: AuthUser, Json(b): Json<Cre
     )
     .bind(id)
     .bind(user.id)
-    .bind(&path)
+    .bind(key(user.id, oid, &path))
     .bind(&b.kind)
     .bind(&b.anchor)
     .bind(&b.quote)

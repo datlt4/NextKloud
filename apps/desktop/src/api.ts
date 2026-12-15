@@ -540,7 +540,10 @@ export const api = {
   // --- bookmark + ghi chú ---
   async annotations(path: string) {
     if (isSecret(path)) return [] as Annotation[]; // không lưu trích dẫn của file bí mật vào DB thường
-    return (await req(`/api/annotations?path=${encodeURIComponent(path)}`)).json() as Promise<Annotation[]>;
+    const o = ownerFor(path);
+    const r = (await (await req(`/api/annotations?path=${encodeURIComponent(path)}${o ? `&owner=${o}` : ""}`)).json()) as Annotation[];
+    r.forEach((a) => (a.path = path));
+    return r;
   },
   // --- kanban ---
   async boards() {
@@ -747,8 +750,11 @@ export const api = {
   },
   async addAnnotation(b: { path: string; kind: "bookmark" | "note"; anchor: string; quote: string; body?: string }) {
     noSecret(b.path, "Bookmark/ghi chú");
-    const r = await req("/api/annotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-    return r.json() as Promise<Annotation>;
+    const owner = ownerFor(b.path);
+    const r = await req("/api/annotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...b, ...(owner ? { owner } : {}) }) });
+    const a = (await r.json()) as Annotation;
+    a.path = b.path;
+    return a;
   },
   async updateAnnotation(id: string, b: { body?: string; state?: NoteState }) {
     const r = await req(`/api/annotations/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
