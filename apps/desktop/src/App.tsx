@@ -1,5 +1,5 @@
 import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup, onMount, Suspense } from "solid-js";
-import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, realServer, syncServerProxy, serverOrigin, setPubLink, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type XferOpts } from "./api";
+import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, realServer, syncServerProxy, serverOrigin, setPubLink, setSharedMode, sharedRootOf, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type SharedItem, type XferOpts } from "./api";
 import { syncFromServer, ui, wallCss } from "./background";
 import { ResetForm } from "./forms";
 import { LookDialog } from "./look";
@@ -51,7 +51,7 @@ import { NotesPage } from "./annot";
 import { KanbanPage } from "./kanban";
 import { TrackerPage } from "./tracker";
 import { checkUpdate, installUpdate, restartApp, updateState } from "./updater";
-import { PublicGate, ShareDialog, SharedPage } from "./share";
+import { PublicGate, ShareDialog } from "./share";
 import { VersionsDialog } from "./versions";
 import { SecretGate, SecretSettings } from "./secret";
 import { syncAuth } from "./foldersync";
@@ -114,6 +114,11 @@ export default function App() {
   /** Link đã mở được (đúng mật khẩu): giao diện duyệt file chạy ở chế độ chỉ xem, path tương đối so với gốc link. */
   const [pubLink, setPubLinkSig] = createSignal<{ meta: LinkMeta; pw: string } | null>(null);
   const pub = () => !!pubLink();
+  /** Đang ở "Được chia sẻ": cùng trình duyệt file, path là đường dẫn tuyệt đối của chủ (api tự suy chủ từ gốc share). */
+  const [shared, setShared] = createSignal<SharedItem[] | null>(null);
+  const inShared = () => !!shared();
+  const readOnly = () => pub() || (inShared() && sharedRootOf(prefix())?.permission !== "edit");
+  const leaveShared = () => (setSharedMode(null), setShared(null));
   /** Vị trí trong link chờ mở sau khi qua cổng mật khẩu (#/s/<token>/f/... hoặc /o/...). */
   let pubStart = "";
   /** Tên file chưa trùng (thêm (2), (3)...), phần mở rộng luôn giữ nguyên. */
@@ -252,6 +257,38 @@ export default function App() {
     }
   };
 
+  const enterShared = async (p = "") => {
+    try {
+      const l = await api.shared();
+      setSharedMode(l);
+      setShared(l);
+    } catch (e) {
+      return fail(e, t("f.loadList"));
+    }
+    await load(p);
+  };
+  createEffect(() => page() !== "files" && leaveShared());
+  const nameSearch = (q: string): Promise<Entry[]> => {
+    if (!inShared()) return api.search(q);
+    const r = sharedRootOf(prefix());
+    return r ? api.sharedSearch(r.owner_id, r.path, q) : Promise.resolve([]);
+  };
+  const saveCopy = async (path: string) => {
+    const r = sharedRootOf(path);
+    const to = r && prompt(t("sh.savePrompt"), path.split("/").pop() ?? "bản sao")?.trim();
+    if (!r || !to) return;
+    setWorking(`${t("sh.saving")}`);
+    try {
+      const { files } = await api.saveCopy(r.owner_id, path, to);
+      flash(t("sh.saved", { n: fmtNum(files), to }));
+      refreshMe();
+    } catch (e) {
+      fail({ message: errText(e) }, t("sh.saveCopy"));
+    } finally {
+      setWorking(null);
+    }
+  };
+
   const refreshMe = () => api.me().then(setMe).catch(() => {});
   // hàng đợi upload: xong thì tải lại danh sách + quota; nạp lại hàng đợi còn dở sau F5
   upHooks({ drain: () => (refresh(), refreshMe()), authFail: (e) => fail(e, t("f.uploadErr")) });
@@ -262,6 +299,7 @@ export default function App() {
 
   // --- khu Bí mật ---
   const openSecret = async () => {
+    leaveShared();
     setSideOpen(false);
     try {
       const st = await api.secretStatus();
@@ -324,6 +362,10 @@ export default function App() {
     if (pubToken()) {
       const o = open();
       return `#/s/${pubToken()}${o && pubLink()?.meta.is_dir ? `/o/${encP(o.path)}` : prefix() ? `/f/${encP(prefix())}` : ""}`;
+    }
+    if (inShared()) {
+      const o = open();
+      return o ? `#/shared/o/${encP(o.path)}` : prefix() ? `#/shared/f/${encP(prefix())}` : "#/shared";
     }
     const pg = page();
     if (pg === "settings") return `#/settings/${setTab()}`;
@@ -422,10 +464,17 @@ export default function App() {
       if (!authed()) return;
       const m = /^#\/(f|o|notes|trash|tasks|shared|settings|kanban|secret)(?:\/(.*))?$/.exec(h);
       const rest = m?.[2] ? decodeURIComponent(m[2]) : "";
+      if (m?.[1] !== "shared" && m?.[1] !== "secret" && m?.[1] !== "f" && m?.[1] !== "o") {
+        /* trang khác: effect tự rời chế độ chia sẻ */
+      } else if (m?.[1] !== "shared") leaveShared();
       if (m?.[1] === "secret") await openSecret();
       else if (m?.[1] === "f") await load(rest);
       else if (m?.[1] === "o" && rest) await openAt(rest, "");
-      else if (m?.[1] === "notes" || m?.[1] === "trash" || m?.[1] === "shared") setPage(m[1]);
+      else if (m?.[1] === "shared") {
+        const sm = /^(f|o)\/(.*)$/.exec(rest);
+        await enterShared(sm?.[1] === "f" ? sm[2] : "");
+        if (sm?.[1] === "o") await openAt(sm[2], "");
+      } else if (m?.[1] === "notes" || m?.[1] === "trash") setPage(m[1]);
       else if (m?.[1] === "tasks") { setPage("tasks"); setTrackerTab(rest === "habits" ? "habits" : "tasks"); setTaskCal(rest === "week"); }
       else if (m?.[1] === "kanban") {
         // deep-link task: #/kanban/<board>#<id task> (id đầy đủ hoặc 8 ký tự đầu)
@@ -693,7 +742,7 @@ export default function App() {
     }
     searchTimer = window.setTimeout(async () => {
       try {
-        const r = await (byContent() ? api.searchContent(q) : api.search(q));
+        const r = await (byContent() && !inShared() ? api.searchContent(q) : nameSearch(q));
         if (query().trim() !== q) return;
         setResults(r);
         if (scrollEl) scrollEl.scrollTop = 0;
@@ -705,6 +754,13 @@ export default function App() {
   });
 
   const crumbs = createMemo(() => prefix().split("/").filter(Boolean));
+  /** Thanh đường dẫn: ở "Được chia sẻ" bỏ các cấp phía trên gốc share (không truy cập được). */
+  const crumbList = createMemo(() => {
+    const segs = crumbs();
+    const r = inShared() ? sharedRootOf(prefix()) : null;
+    const from = r ? r.path.split("/").length - 1 : 0;
+    return segs.slice(from).map((c, i) => ({ c, p: segs.slice(0, from + i + 1).join("/") }));
+  });
   // Thanh đường dẫn: con lăn dọc cuộn ngang (chuột không có lăn ngang), và luôn cuộn tới mục hiện tại.
   // Chạm dòng phiên bản: hiện kích thước cửa sổ và safe-area thật (chẩn đoán bố cục trên iPhone).
   const [diag, setDiag] = createSignal("");
@@ -853,7 +909,7 @@ export default function App() {
     // fallback: tìm theo tên file trong cả vault (giống Obsidian resolve by basename)
     try {
       const base = tt.split("/").pop()!.replace(/\.md$/i, "");
-      const hits = (await api.search(base)).filter(
+      const hits = (await nameSearch(base)).filter(
         (e) => !e.is_dir && (e.name === `${base}.md` || e.name === base),
       );
       hits.sort((a, b) => a.path.length - b.path.length);
@@ -924,7 +980,7 @@ export default function App() {
   /** Tải lại sau thao tác: trang đang xem hoặc kết quả tìm kiếm. */
   const reload = async () => {
     const q = query().trim();
-    if (results() && q.length >= 2) setResults(await (byContent() ? api.searchContent(q) : api.search(q)).catch(() => results()));
+    if (results() && q.length >= 2) setResults(await (byContent() && !inShared() ? api.searchContent(q) : nameSearch(q)).catch(() => results()));
     else await refresh();
     refreshMe();
   };
@@ -1020,7 +1076,7 @@ export default function App() {
         e.preventDefault();
         selectAll();
       } else if (e.key === "Escape") setSel(new Set<string>());
-      else if (e.key === "Delete" && sel().size && !pub()) remove([...sel()]);
+      else if (e.key === "Delete" && sel().size && !readOnly()) remove([...sel()]);
     };
     document.addEventListener("keydown", key);
     onCleanup(() => document.removeEventListener("keydown", key));
@@ -1029,7 +1085,7 @@ export default function App() {
   // --- kéo thả để di chuyển (desktop) ---
   const DND = "application/x-nextkloud";
   const fineDrag = matchMedia("(pointer: fine)").matches; // cảm ứng: nhấn giữ là để chọn
-  const canDrag = () => fineDrag && !pub(); // link công khai: chỉ xem, không kéo để di chuyển
+  const canDrag = () => fineDrag && !pub() && !inShared(); // link công khai: chỉ xem, không kéo để di chuyển
   const dragStart = (e: DragEvent, f: Entry) => {
     const paths = sel().has(f.path) ? [...sel()] : [f.path];
     e.dataTransfer!.setData(DND, JSON.stringify(paths));
@@ -1128,12 +1184,12 @@ export default function App() {
   const externalDrag = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files") && !e.dataTransfer.types.includes(DND);
   const panelDrop = {
     onDragEnter: (e: DragEvent) => {
-      if (page() !== "files" || pub() || !externalDrag(e)) return;
+      if (page() !== "files" || readOnly() || !externalDrag(e)) return;
       e.preventDefault();
       setDropping(true);
     },
     onDragOver: (e: DragEvent) => {
-      if (page() !== "files" || pub() || !externalDrag(e)) return;
+      if (page() !== "files" || readOnly() || !externalDrag(e)) return;
       e.preventDefault();
       setDropping(true);
     },
@@ -1142,7 +1198,7 @@ export default function App() {
     },
     onDrop: async (e: DragEvent) => {
       setDropping(false);
-      if (page() !== "files" || pub() || !externalDrag(e)) return;
+      if (page() !== "files" || readOnly() || !externalDrag(e)) return;
       e.preventDefault();
       // liệt kê hàng nghìn file mất vài giây: hiện ngay để user biết đang đọc, không tưởng bị treo
       setUpload({ name: t("f.dropReading"), pct: 0, left: 0 });
@@ -1202,22 +1258,29 @@ export default function App() {
               <Icon name="download" /> {t("f.zip")}
             </button>
           </Show>
-          <Show when={!pub()}>
+          <Show when={inShared()}>
+            <button onClick={() => { closeMenu(); saveCopy(p.f.path); }}>
+              <Icon name="copy" /> {t("sh.saveCopy")}
+            </button>
+          </Show>
+          <Show when={!readOnly() && !(inShared() && !prefix())}>
           <button onClick={() => { closeMenu(); setDlg({ kind: "rename", f: p.f }); }}>
             <Icon name="edit" /> {t("f.rename")}
           </button>
+          <Show when={!inShared()}>
           <button onClick={() => { closeMenu(); setDlg({ kind: "move", paths: [p.f.path] }); }}>
             <Icon name="move" /> {t("f.move")}
           </button>
           <button onClick={() => { closeMenu(); setDlg({ kind: "copy", paths: [p.f.path] }); }}>
             <Icon name="copy" /> {t("f.copy")}
           </button>
-          <Show when={!p.f.is_dir && !isSecret(p.f.path)}>
+          </Show>
+          <Show when={!p.f.is_dir && !isSecret(p.f.path) && !inShared()}>
             <button onClick={() => { closeMenu(); setVersionsFor(p.f.path); }}>
               <Icon name="history" /> {t("f.versions")}
             </button>
           </Show>
-          <Show when={!isSecret(p.f.path)}>
+          <Show when={!isSecret(p.f.path) && !inShared()}>
             <button onClick={() => { closeMenu(); setShareFor({ path: p.f.path }); }}>
               <Icon name="users" /> {t("f.share")}
             </button>
@@ -1226,12 +1289,12 @@ export default function App() {
           <button onClick={() => { closeMenu(); toggleSel(p.f.path, true); lastIdx = -1; }}>
             <Icon name="check" /> {t("f.select")}
           </button>
-          <Show when={p.f.is_dir && !pub()}>
+          <Show when={p.f.is_dir && !pub() && !inShared()}>
             <button onClick={() => { closeMenu(); toggleBookmark(p.f.path); }}>
               <Icon name="bookmark" /> {bookmarks().includes(p.f.path) ? t("nav.unbookmark") : t("nav.bookmark")}
             </button>
           </Show>
-          <Show when={!pub()}>
+          <Show when={!readOnly() && !(inShared() && !prefix())}>
             <div class="menu-sep" />
             <button class="danger" onClick={() => { closeMenu(); remove([p.f.path]); }}>
               <Icon name="trash" /> {t("f.delete")}
@@ -1315,13 +1378,13 @@ export default function App() {
             <button class="icon-btn only-mobile" onClick={() => setSideOpen(!sideOpen())} title="Menu">
               <Icon name="menu" size={20} />
             </button>
-            <a href="#" class="hdr-brand" onClick={(e) => { e.preventDefault(); pub() ? (location.hash = "#/") : load(""); }}>
+            <a href="#" class="hdr-brand" onClick={(e) => { e.preventDefault(); pub() ? (location.hash = "#/") : (leaveShared(), load("")); }}>
               <Logo />
             </a>
             <div class="hdr-search hdr-search-inline">
               <Icon name="search" />
               <input value={query()} onInput={(e) => { setPage("files"); setQuery(e.currentTarget.value); }} placeholder={byContent() ? t("search.contentPh") : t("search.namePh")} />
-              <Show when={!pub()}>
+              <Show when={!pub() && !inShared()}>
                 <button class="search-mode" classList={{ on: byContent() }} onClick={() => setByContent(!byContent())} title={t("search.mode")}>
                   {byContent() ? t("search.content") : t("search.name")}
                 </button>
@@ -1392,7 +1455,7 @@ export default function App() {
                 <div class="hdr-search hdr-search-modal">
                   <Icon name="search" />
                   <input autofocus value={query()} onInput={(e) => { setPage("files"); setQuery(e.currentTarget.value); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") setMSearch(false); }} placeholder={byContent() ? t("search.contentPh") : t("search.namePh")} />
-                  <Show when={!pub()}>
+                  <Show when={!pub() && !inShared()}>
                     <button class="search-mode" classList={{ on: byContent() }} onClick={() => setByContent(!byContent())} title={t("search.mode")}>
                       {byContent() ? t("search.content") : t("search.name")}
                     </button>
@@ -1423,7 +1486,7 @@ export default function App() {
                 )}
               </Show>
               <nav hidden={pub()}>
-                <button class="nav" classList={{ active: page() === "files" && !prefix() && !open() }} onClick={() => load("")}>
+                <button class="nav" classList={{ active: page() === "files" && !inShared() && !prefix() && !open() }} onClick={() => (leaveShared(), load(""))}>
                   <Icon name="home" /> {t("nav.files")}
                 </button>
                 <button class="nav" classList={{ active: page() === "kanban" }} onClick={() => { setPage("kanban"); setSideOpen(false); }}>
@@ -1432,7 +1495,7 @@ export default function App() {
                 <button class="nav" classList={{ active: page() === "tasks" }} onClick={() => { setPage("tasks"); setSideOpen(false); }}>
                   <Icon name="check" /> {t("nav.track")}
                 </button>
-                <button class="nav" classList={{ active: page() === "shared" }} onClick={() => { setPage("shared"); setSideOpen(false); }}>
+                <button class="nav" classList={{ active: inShared() }} onClick={() => { enterShared(""); setSideOpen(false); }}>
                   <Icon name="users" /> {t("nav.shared")}
                 </button>
                 <button class="nav" classList={{ active: page() === "notes" }} onClick={() => { setPage("notes"); setSideOpen(false); }}>
@@ -1461,8 +1524,8 @@ export default function App() {
                       <div class="bm-row">
                         <button
                           class="nav"
-                          classList={{ active: page() === "files" && !open() && (prefix() === b || prefix().startsWith(b + "/")) }}
-                          onClick={() => { load(b); setSideOpen(false); }}
+                          classList={{ active: page() === "files" && !inShared() && !open() && (prefix() === b || prefix().startsWith(b + "/")) }}
+                          onClick={() => { leaveShared(); load(b); setSideOpen(false); }}
                           title={b}
                         >
                           <Icon name={b === VAULTS || b.startsWith(VAULTS + "/") ? "obsidian" : "folder"} /> <span>{b.split("/").pop()}</span>
@@ -1554,15 +1617,6 @@ export default function App() {
                 </Show>
                 <TrashPage onError={setErr} onChanged={refreshMe} view={view()} onView={(v) => { setView(v); localStorage.setItem("nk-view", v); }} />
               </Show>
-              <Show when={page() === "shared"}>
-                <Show when={err()}>
-                  <div class="err banner">
-                    <span>{err()}</span>
-                    <button class="icon-btn sm" onClick={() => setErr("")}><Icon name="close" size={14} /></button>
-                  </div>
-                </Show>
-                <SharedPage onError={setErr} />
-              </Show>
               <Show when={page() === "secret"}>
                 <SecretGate onUnlocked={() => load(SECRET_ROOT)} />
               </Show>
@@ -1588,13 +1642,20 @@ export default function App() {
                       <Icon name="download" /> <span class="hide-xs">{t("f.download")}</span>
                     </button>
                   </Show>
-                  <Show when={!pub()}>
+                  <Show when={inShared()}>
+                    <button class="btn ghost sm" onClick={() => { const ps = [...sel()]; setSel(new Set<string>()); ps.forEach((p) => saveCopy(p)); }}>
+                      <Icon name="copy" /> <span class="hide-xs">{t("sh.saveCopy")}</span>
+                    </button>
+                  </Show>
+                  <Show when={!pub() && !inShared()}>
                     <button class="btn ghost sm" onClick={() => setDlg({ kind: "move", paths: [...sel()] })}>
                       <Icon name="move" /> <span class="hide-xs">{t("f.move")}</span>
                     </button>
                     <button class="btn ghost sm" onClick={() => setDlg({ kind: "copy", paths: [...sel()] })}>
                       <Icon name="copy" /> <span class="hide-xs">{t("f.copy")}</span>
                     </button>
+                  </Show>
+                  <Show when={!readOnly() && !(inShared() && !prefix())}>
                     <button class="btn danger sm" onClick={() => remove([...sel()])}>
                       <Icon name="trash" /> <span class="hide-xs">{t("f.delete")}</span>
                     </button>
@@ -1608,7 +1669,7 @@ export default function App() {
                     <Icon name="back" /> {t("c.back")}
                   </button>
                 }>
-                  <Show when={!pub()}>
+                  <Show when={!readOnly() && !(inShared() && !prefix())}>
                   <button class="btn primary" onClick={() => fileInput.click()} disabled={!!upload()}>
                     <Icon name="upload" /> <span class="hide-xs">{t("c.upload")}</span>
                   </button>
@@ -1658,19 +1719,19 @@ export default function App() {
                 <input ref={dirInput} type="file" multiple hidden {...{ webkitdirectory: true }} onChange={(e) => doUpload(e.currentTarget.files)} />
                 <nav class="crumbs" ref={crumbsRef}>
                   <button class="crumb" classList={{ drop: dropOn() === "", cur: pub() && !crumbs().length && !open() }} onClick={() => load("")} {...dropProps(() => "")}>
-                    <Show when={pubLink()} fallback={<Icon name="home" size={16} />}>{(pl) => <><Icon name="users" size={15} /> {pl().meta.title}</>}</Show>
+                    <Show when={pubLink()} fallback={<Icon name={inShared() ? "users" : "home"} size={16} />}>{(pl) => <><Icon name="users" size={15} /> {pl().meta.title}</>}</Show>
                   </button>
-                  <For each={crumbs()}>
-                    {(c, i) => (
+                  <For each={crumbList()}>
+                    {(k, i) => (
                       <>
                         <Icon name="chevron" size={14} class="ic dim" />
                         <button
                           class="crumb"
-                          classList={{ cur: i() === crumbs().length - 1 && !open(), drop: dropOn() === crumbs().slice(0, i() + 1).join("/") }}
-                          onClick={() => load(crumbs().slice(0, i() + 1).join("/"))}
-                          {...dropProps(() => crumbs().slice(0, i() + 1).join("/"))}
+                          classList={{ cur: i() === crumbList().length - 1 && !open(), drop: dropOn() === k.p }}
+                          onClick={() => load(k.p)}
+                          {...dropProps(() => k.p)}
                         >
-                          {c === SECRET_ROOT ? (<><Icon name="lock" size={14} /> {t("f.secret")}</>) : c}
+                          {k.c === SECRET_ROOT ? (<><Icon name="lock" size={14} /> {t("f.secret")}</>) : k.c}
                         </button>
                       </>
                     )}
@@ -1691,7 +1752,7 @@ export default function App() {
                 {/* tải zip / chia sẻ / ghim thư mục đang xem; màn hình bé gộp vào nút … */}
                 <Show when={!open() && !results() && !inSecret() && (pub() ? pubLink()!.meta.is_dir : !!prefix())}>
                   {(() => {
-                    const own = () => page() === "files" && !pub() && !!prefix();
+                    const own = () => page() === "files" && !pub() && !inShared() && !!prefix();
                     const bm = () => (bookmarks() ?? []).includes(prefix());
                     return (
                       <>
@@ -1699,6 +1760,11 @@ export default function App() {
                           <button class="icon-btn" title={t("f.dlAll")} onClick={() => clickUrl(api.zipDownloadUrl(prefix()))}>
                             <Icon name="download" />
                           </button>
+                          <Show when={inShared()}>
+                            <button class="icon-btn" title={t("sh.saveDirTip")} onClick={() => saveCopy(prefix())}>
+                              <Icon name="copy" />
+                            </button>
+                          </Show>
                           <Show when={own()}>
                             <button class="icon-btn" title={t("f.share")} onClick={() => setShareFor({ path: prefix() })}>
                               <Icon name="users" />
@@ -1859,7 +1925,7 @@ export default function App() {
                                       </span>
                                     </span>
                                     <span class="c-size">{f().is_dir ? "—" : fmtSize(f().size)}</span>
-                                    <span class="c-date">{fmtDate(f().modified)}</span>
+                                    <span class="c-date">{f().modified ? fmtDate(f().modified) : ""}</span>
                                     <span class="c-act">
                                       <RowMenu f={f()} />
                                     </span>
@@ -1910,7 +1976,7 @@ export default function App() {
                                           <span class="fname" title={f().path}>{f().name}</span>
                                           <RowMenu f={f()} />
                                         </div>
-                                        <span class="tile-sub">{f().is_dir ? t("f.dirLabel") : `${fmtSize(f().size)} · ${fmtDate(f().modified)}`}</span>
+                                        <span class="tile-sub">{f().is_dir ? t("f.dirLabel") : (f().modified ? `${fmtSize(f().size)} · ${fmtDate(f().modified)}` : fmtSize(f().size))}</span>
                                       </div>
                                     );
                                   }}
@@ -1927,7 +1993,7 @@ export default function App() {
                     <div class="empty">
                       <Icon name={results() ? "search" : "folder"} size={48} />
                       <p>{results() ? t("f.noResults") : t("f.emptyFolder")}</p>
-                      <Show when={!results() && !pub()}>
+                      <Show when={!results() && !readOnly()}>
                         <button class="btn primary" onClick={() => fileInput.click()}>
                           <Icon name="upload" /> {t("f.uploadFile")}
                         </button>

@@ -268,7 +268,18 @@ const fileUrl = (path: string) => (isSecret(path) ? `/api/secret/files/${encPath
 // Đang xem file người khác chia sẻ (ViewerOverlay trong "Được chia sẻ"): đọc file kèm ?owner=
 let viewOwner: string | null = null;
 export const setViewOwner = (o: string | null) => (viewOwner = o);
-const ownQ = (path: string, sep: "?" | "&") => (viewOwner && !isSecret(path) ? `${sep}owner=${encodeURIComponent(viewOwner)}` : "");
+// Tab "Được chia sẻ" dùng chung trình duyệt file: path là đường dẫn tuyệt đối của chủ, owner suy từ gốc share chứa path.
+let sharedItems: SharedItem[] | null = null;
+export const setSharedMode = (l: SharedItem[] | null) => (sharedItems = l);
+export const sharedRootOf = (path: string) =>
+  sharedItems
+    ?.filter((i) => path === i.path || path.startsWith(i.path + "/"))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+const ownerFor = (path: string, explicit?: string) => (isSecret(path) ? undefined : explicit ?? sharedRootOf(path)?.owner_id ?? viewOwner ?? undefined);
+const ownQ = (path: string, sep: "?" | "&") => {
+  const o = ownerFor(path);
+  return o ? `${sep}owner=${encodeURIComponent(o)}` : "";
+};
 // Đang xem link công khai (#/s/<token>): các hàm đọc file đi qua /api/s/:token/*, path tương đối so với gốc link.
 let pub: { token: string; pw: string } | null = null;
 export const setPubLink = (l: { token: string; pw: string } | null) => (pub = l);
@@ -346,8 +357,17 @@ export const api = {
   /** 1 trang của thư mục (server phân trang, thư mục luôn trước). owner: duyệt vùng được chia sẻ. */
   async files(prefix: string, o: ListOpts, owner?: string) {
     if (pub) return (await req(pubUrl("list", { prefix, sort: o.sort, desc: String(o.desc), offset: String(o.offset), limit: String(o.limit) }))).json() as Promise<Page>;
+    if (sharedItems && !prefix) {
+      // gốc "Được chia sẻ": danh sách các mục được chia sẻ cho tôi
+      const items = sharedItems;
+      const es: Entry[] = items.map((i) => ({ path: i.path, name: i.path.split("/").pop() ?? i.path, is_dir: i.is_dir, size: 0, modified: 0 }));
+      es.sort((a, b) => (o.sort === "name" ? a.name.localeCompare(b.name) * (o.desc ? -1 : 1) : 0));
+      const dirs = es.filter((e) => e.is_dir).length;
+      return { entries: es.slice(o.offset, o.offset + o.limit), dirs, files: es.length - dirs, bytes: 0 } as Page;
+    }
     const sec = isSecret(prefix);
     const q = new URLSearchParams({ prefix: sec ? sRel(prefix) : prefix, sort: o.sort, desc: String(o.desc), offset: String(o.offset), limit: String(o.limit) });
+    owner = ownerFor(prefix, owner);
     if (owner) q.set("owner", owner);
     const r = (await (await req(`${sec ? "/api/secret/list" : "/api/files"}?${q}`)).json()) as Page;
     if (sec) r.entries.forEach((e) => (e.path = sAbs(e.path)));
@@ -432,12 +452,14 @@ export const api = {
   },
   /** Xoá = chuyển vào thùng rác. owner: xoá trong vùng được chia sẻ (cần quyền sửa). */
   async remove(path: string, owner?: string) {
+    owner = ownerFor(path, owner);
     const u = fileUrl(path) + (owner ? `?owner=${encodeURIComponent(owner)}` : "");
     const t = (await req(u, { method: "DELETE" })).json() as Promise<TrashItem>;
     return isSecret(path) ? t.then((x) => ({ ...x, orig_path: sAbs(x.orig_path) })) : t;
   },
   async mkdir(path: string, owner?: string) {
     const sec = isSecret(path);
+    owner = ownerFor(path, owner);
     await req(sec ? "/api/secret/mkdir" : "/api/mkdir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: sec ? sRel(path) : path, ...(owner ? { owner } : {}) }) });
   },
   /** Ghi đè / tạo file text (dùng khi editor drawio/excalidraw lưu). */
@@ -463,7 +485,8 @@ export const api = {
       return r.json() as Promise<{ config: any; token: string }>;
     }
     const sec = isSecret(path); // file bí mật: chỉ xem
-    const owner = !sec && viewOwner ? { owner: viewOwner } : {}; // file được chia sẻ: server quyết xem/sửa theo quyền
+    const ow = ownerFor(path);
+    const owner = ow ? { owner: ow } : {}; // file được chia sẻ: server quyết xem/sửa theo quyền
     const r = await req(sec ? "/api/secret/office/config" : "/api/office/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: sec ? sRel(path) : path, ...owner }) });
     return r.json() as Promise<{ config: any; token: string }>;
   },
@@ -486,6 +509,7 @@ export const api = {
   /** Chuyển/sao chép; qua lại giữa file thường và Bí mật thì server mã hoá/giải mã. */
   async xfer(from: string, to: string, keep: boolean, owner?: string, o?: XferOpts) {
     const [a, b] = [isSecret(from), isSecret(to)];
+    owner = ownerFor(from, owner);
     const url = a && b ? (keep ? "/api/secret/copy" : "/api/secret/move") : !a && !b ? (keep ? "/api/copy" : "/api/move") : a ? "/api/secret/export" : "/api/secret/import";
     const body = { from: a ? sRel(from) : from, to: b ? sRel(to) : to, keep, ...(owner && !a && !b ? { owner } : {}) };
     const send = (on_conflict?: OnConflict) =>
@@ -796,6 +820,7 @@ export const api = {
   /** Chunked upload 8MB tuần tự + resume: rớt mạng/F5 xong gửi lại cùng file là chạy tiếp từ chỗ dở. */
   async upload(path: string, data: Blob, onProgress?: (done: number) => void, owner?: string, signal?: AbortSignal) {
     const json = { "Content-Type": "application/json" };
+    owner = ownerFor(path, owner);
     const up = isSecret(path) ? "/api/secret/uploads" : "/api/files/uploads";
     const rel = isSecret(path) ? sRel(path) : path;
     let id = "";
@@ -890,6 +915,7 @@ export const api = {
       picks.forEach((p) => u.append("p", p));
       return `${serverOrigin()}/api/s/${pub.token}/zip?${u}`;
     }
+    owner = ownerFor(path, owner);
     const u = new URLSearchParams({ path, t: token() ?? "", ...(owner ? { owner } : {}) });
     picks.forEach((p) => u.append("p", p));
     return `${serverOrigin()}/api/zip/download?${u}`;
@@ -898,7 +924,8 @@ export const api = {
   async directDownloadUrl(path: string): Promise<string> {
     if (pub) return serverOrigin() + pubFile(path);
     if (isSecret(path)) return `${this.streamUrl(path)}&download=1`;
-    const r = await req("/api/dl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+    const owner = ownerFor(path);
+    const r = await req("/api/dl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, ...(owner ? { owner } : {}) }) });
     const { token: t } = (await r.json()) as { token: string };
     return `${serverOrigin()}/api/files/${encPath(path)}?dl=${encodeURIComponent(t)}`;
   },
