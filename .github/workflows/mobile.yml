@@ -58,6 +58,15 @@ jobs:
           {
             export JAVA_HOME="$JAVA_HOME_17_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
             bash ../../scripts/android-prepare.sh
+            # Maven Central hay 429 với IP runner: ưu tiên bản sao của Google, repo gốc làm dự phòng.
+            mkdir -p ~/.gradle/init.d
+            M=https://maven-central.storage-download.googleapis.com/maven2/
+            printf '%s\n' \
+              "beforeSettings { it.pluginManagement.repositories { maven { url '$M' } } }" \
+              "beforeProject { p ->" \
+              "  p.buildscript.repositories { maven { url '$M' } }" \
+              "  p.repositories { maven { url '$M' } }" \
+              "}" > ~/.gradle/init.d/mirror.gradle
             # Maven Central đôi khi trả 429 cho runner dùng chung: thử lại.
             for i in 1 2 3 4; do
               npx tauri android build --apk --target aarch64 --target armv7 && break
