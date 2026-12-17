@@ -49,7 +49,14 @@ impl Proxy {
     pub fn new(secret: String) -> Self {
         // reqwest dùng rustls không kèm provider: cài ring (cho server https)
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().expect("http client");
+        let b = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+        // Android: bộ xác thực của hệ thống cần JNI chưa khởi tạo -> dùng CA đóng gói sẵn
+        #[cfg(target_os = "android")]
+        let b = {
+            let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+            b.use_preconfigured_tls(rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth())
+        };
+        let client = b.build().expect("http client");
         Self { target: Arc::new(RwLock::new(None)), secret, headers: Arc::new(RwLock::new(Vec::new())), cookie: Arc::new(RwLock::new(String::new())), client }
     }
 
@@ -174,6 +181,21 @@ mod tests {
         let r = c.get(format!("{base}/abc/api/x")).header("Origin", "https://evil.example").send().await.unwrap();
         assert!(!r.headers().contains_key("access-control-allow-origin"));
         assert_eq!(c.get(format!("{base}/nope/api/x")).send().await.unwrap().status(), 502);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn live_https_with_headers() {
+        let p = Proxy::new("abc".into());
+        *p.target.write().unwrap() = Some(std::env::var("NK_URL").unwrap());
+        *p.headers.write().unwrap() = parse_headers(&std::env::var("NK_HDR").unwrap());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, p.router()).await.unwrap() });
+        let r = reqwest::Client::new().get(format!("{base}/abc/api/config")).send().await.unwrap();
+        let st = r.status();
+        println!("{st} {}", r.text().await.unwrap());
+        assert_eq!(st, 200);
     }
 
     #[test]

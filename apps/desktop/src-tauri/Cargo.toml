@@ -1,6 +1,6 @@
 [package]
 name = "nextkloud"
-version = "0.1.119"
+version = "0.1.120"
 edition = "2021"
 license = "MIT"
 
@@ -24,6 +24,10 @@ rand = "0.8"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["time", "sync", "net", "rt-multi-thread", "macros"] }
+
+# Android: rustls-platform-verifier cần khởi tạo JNI nên dùng bộ CA đóng gói sẵn
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = "1"
 
 # updater/process chỉ dùng trên desktop (app mobile cập nhật bằng bản cài mới)
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
