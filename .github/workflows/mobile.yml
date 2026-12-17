@@ -62,7 +62,7 @@ jobs:
             mkdir -p ~/.gradle/init.d
             M=https://maven-central.storage-download.googleapis.com/maven2/
             printf '%s\n' \
-              "beforeSettings { it.pluginManagement.repositories { maven { url '$M' } } }" \
+              "beforeSettings { it.pluginManagement.repositories { maven { url '$M' }; gradlePluginPortal() } }" \
               "beforeProject { p ->" \
               "  p.buildscript.repositories { maven { url '$M' } }" \
               "  p.repositories { maven { url '$M' } }" \
