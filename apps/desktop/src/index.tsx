@@ -15,6 +15,7 @@ for (const g of ["gesturestart", "gesturechange"]) document.addEventListener(g, 
 
 // Android: WebView co lại khi bàn phím mở nhưng không tự cuộn ô đang nhập vào vùng nhìn thấy
 if (/Android/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("android");
   const show = () => {
     const a = document.activeElement;
     if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) a.scrollIntoView({ block: "center", behavior: "smooth" });
