@@ -1,5 +1,5 @@
 import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup, onMount, Suspense } from "solid-js";
-import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, proxyHeaders, isTauri, realServer, syncServerProxy, serverOrigin, setPubLink, setSharedMode, sharedRootOf, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type SharedItem, type XferOpts } from "./api";
+import { SECRET_ROOT, api, bustCache, isSecret, isSelfHostedWeb, proxyHeaders, isTauri, realServer, syncServerProxy, serverOrigin, setPubLink, setSharedMode, sharedRootOf, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type SharedItem, type XferOpts } from "./api";
 import { syncFromServer, ui, wallCss } from "./background";
 import { ResetForm } from "./forms";
 import { LookDialog } from "./look";
@@ -287,6 +287,22 @@ export default function App() {
     } finally {
       setWorking(null);
     }
+  };
+
+  /** Nút tải lại của khung: file đang mở -> đọc lại; danh sách -> tải lại; trang khác -> nạp lại khung này. */
+  const reloadView = async () => {
+    bustCache();
+    const o = open();
+    if (o) {
+      setOpen(null);
+      await Promise.resolve();
+      try {
+        setOpen(o.kind === "markdown" ? { ...o, text: await api.readText(o.path) } : { ...o });
+      } catch (e) {
+        fail(e, t("f.openFile"));
+      }
+    } else if (page() === "files") await reload();
+    else location.reload();
   };
 
   const refreshMe = () => api.me().then(setMe).catch(() => {});
@@ -1579,6 +1595,7 @@ export default function App() {
 
             <div class="panes" classList={{ two: splitOn() }} ref={panesEl}>
             <main class="panel glass" classList={{ dropping: dropping(), focus: splitOn() && focused() === 1 }} style={splitOn() ? { flex: "none", width: `calc(${frac() * 100}% - 5px)` } : undefined} onPointerDown={() => setFocused(1)} {...panelDrop}>
+              <button class="pane-reload" title={t("c.reload")} onClick={(e) => { e.stopPropagation(); reloadView(); }}><Icon name="refresh" size={15} /></button>
               <Show when={updateState.info() && !updateState.done()}>
                 <div class="banner up-banner">
                   <span>{t("up.found", { v: updateState.info()!.version })}</span>

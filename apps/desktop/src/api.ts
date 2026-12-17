@@ -274,6 +274,9 @@ const fileUrl = (path: string) => (isSecret(path) ? `/api/secret/files/${encPath
 // Đang xem file người khác chia sẻ (ViewerOverlay trong "Được chia sẻ"): đọc file kèm ?owner=
 let viewOwner: string | null = null;
 export const setViewOwner = (o: string | null) => (viewOwner = o);
+/** Nút tải lại: thêm tham số đổi mỗi lần để ảnh/file đang xem không lấy từ cache. */
+let bust = "";
+export const bustCache = () => (bust = `&r=${Date.now()}`);
 // Tab "Được chia sẻ" dùng chung trình duyệt file: path là đường dẫn tuyệt đối của chủ, owner suy từ gốc share chứa path.
 let sharedItems: SharedItem[] | null = null;
 export const setSharedMode = (l: SharedItem[] | null) => (sharedItems = l);
@@ -476,14 +479,14 @@ export const api = {
   streamUrl(path: string, owner?: string) {
     if (pub) return serverOrigin() + pubFile(path);
     const t = token();
-    return `${serverOrigin()}${fileUrl(path)}?t=${encodeURIComponent(t ?? "")}${vtQ(path)}${owner ? `&owner=${encodeURIComponent(owner)}` : ownQ(path, "&")}`;
+    return `${serverOrigin()}${fileUrl(path)}?t=${encodeURIComponent(t ?? "")}${bust}${vtQ(path)}${owner ? `&owner=${encodeURIComponent(owner)}` : ownQ(path, "&")}`;
   },
   /** owner: thumbnail file người khác chia sẻ (mặc định theo file đang xem trong ViewerOverlay). */
   thumbUrl(path: string, s = 256, owner?: string) {
     if (pub) return serverOrigin() + pubUrl("thumb", { path, s: String(s) });
     const t = token();
     const base = isSecret(path) ? `/api/secret/thumb/${encPath(sRel(path))}` : `/api/thumb/${encPath(path)}`;
-    return `${serverOrigin()}${base}?s=${s}&t=${encodeURIComponent(t ?? "")}${vtQ(path)}${owner ? `&owner=${encodeURIComponent(owner)}` : ownQ(path, "&")}`;
+    return `${serverOrigin()}${base}?s=${s}&t=${encodeURIComponent(t ?? "")}${bust}${vtQ(path)}${owner ? `&owner=${encodeURIComponent(owner)}` : ownQ(path, "&")}`;
   },
   async officeConfig(path: string) {
     if (pub) {

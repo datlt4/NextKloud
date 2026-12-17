@@ -98,6 +98,7 @@ const vi: Dict = {
   // --- đăng nhập ---
   "login.sub": "Đám mây riêng của bạn",
   "login.server": "Server",
+  "c.reload": "Tải lại",
   "login.adv": "Nâng cao",
   "login.headers": "Header proxy (Pangolin…)",
   "login.headersHint": "Mỗi dòng một header \"Tên: giá trị\", app gắn vào mọi request. Chỉ dùng cho app, web không cần.",
@@ -853,6 +854,7 @@ const en: Dict = {
   "c.items": "items",
   "login.sub": "Your private cloud",
   "login.server": "Server",
+  "c.reload": "Reload",
   "login.adv": "Advanced",
   "login.headers": "Proxy headers (Pangolin…)",
   "login.headersHint": "One \"Name: value\" header per line, sent with every request. App only; the web build does not need it.",

@@ -1245,3 +1245,6 @@ canvas.sh-thumb { object-fit: contain; }
 .adv-toggle:hover { background: var(--accent-soft); color: inherit; }
 .adv-toggle .ic { transition: transform .15s; }
 .adv-toggle.open .ic { transform: rotate(90deg); }
+.panel { position: relative; }
+.pane-reload { position: absolute; right: 14px; bottom: 14px; z-index: 15; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); background: var(--input); color: var(--muted); cursor: pointer; opacity: .55; transition: opacity .15s; box-shadow: var(--shadow); }
+.pane-reload:hover { opacity: 1; color: inherit; }
