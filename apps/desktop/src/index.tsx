@@ -13,5 +13,15 @@ document.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && ["+", "=
 document.addEventListener("touchmove", (e) => e.touches.length > 1 && e.preventDefault(), { passive: false });
 for (const g of ["gesturestart", "gesturechange"]) document.addEventListener(g, (e) => e.preventDefault());
 
+// Android: WebView co lại khi bàn phím mở nhưng không tự cuộn ô đang nhập vào vùng nhìn thấy
+if (/Android/.test(navigator.userAgent)) {
+  const show = () => {
+    const a = document.activeElement;
+    if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) a.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  window.addEventListener("resize", () => setTimeout(show, 50));
+  document.addEventListener("focusin", () => setTimeout(show, 350));
+}
+
 // iOS: proxy phải sẵn sàng trước khi App gọi server lần đầu
 syncServerProxy().catch(() => {}).finally(() => render(() => <App />, document.getElementById("root")!));
