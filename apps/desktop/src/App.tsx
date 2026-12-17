@@ -662,8 +662,8 @@ export default function App() {
         setNeedReset(true);
       }
       else enter();
-    } catch {
-      setErr(t("login.fail"));
+    } catch (e) {
+      setErr(`${t("login.fail")} (${e instanceof Error ? e.message : e})`);
     }
   };
 

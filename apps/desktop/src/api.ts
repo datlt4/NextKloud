@@ -351,7 +351,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, password }),
     });
-    if (!r.ok) throw new Error("login failed");
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json() as Promise<{ token: string; must_reset: boolean; is_admin: boolean }>;
   },
   async changePassword(old_: string, next: string) {
