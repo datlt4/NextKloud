@@ -649,6 +649,7 @@ export default function App() {
     }
   };
   let loginPw = "";
+  const [showPw, setShowPw] = createSignal(false);
   const doLogin = async () => {
     setErr("");
     try {
@@ -1415,7 +1416,10 @@ export default function App() {
               <label>{t("login.user")}</label>
               <input value={username()} onInput={(e) => setUsername(e.currentTarget.value)} autocomplete="username" />
               <label>{t("login.pass")}</label>
-              <input type="password" value={password()} onInput={(e) => setPassword(e.currentTarget.value)} autocomplete="current-password" />
+              <div class="pw-wrap">
+                <input type={showPw() ? "text" : "password"} value={password()} onInput={(e) => setPassword(e.currentTarget.value)} autocomplete="current-password" />
+                <button type="button" class="pw-eye" onClick={() => setShowPw(!showPw())} aria-label="Show/hide password"><Icon name={showPw() ? "eyeoff" : "eye"} size={18} /></button>
+              </div>
               <button type="submit" class="btn primary block">{t("login.go")}</button>
             </form>
           </div>
