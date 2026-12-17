@@ -1239,3 +1239,5 @@ canvas.sh-thumb { object-fit: contain; }
 /* Khung phải đang focus: sidebar tô mục đang mở của khung đó */
 .side.mir .nav.active:not(.mir-on) { background: transparent; color: inherit; font-weight: 500; }
 .side.mir .nav.mir-on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+.hdr-ta { width: 100%; margin-top: 6px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--input); color: inherit; font: 12px ui-monospace, monospace; resize: vertical; }

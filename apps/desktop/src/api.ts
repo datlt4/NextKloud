@@ -22,29 +22,35 @@ export function realServer(): string {
 
 // Trang tauri:// trên iOS bị WebKit chặn server http thường (mixed content): đi qua proxy 127.0.0.1
 // trong app (src-tauri/src/proxy.rs). Android (http://tauri.localhost) và web gọi thẳng.
-const viaProxy = isTauri() && /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isIos = isTauri() && /iPhone|iPad|iPod/.test(navigator.userAgent);
 let proxyBase = "";
+/** Header cố định (mỗi dòng "Tên: giá trị", vd token Pangolin) gắn vào mọi request của app; web không dùng. */
+export const proxyHeaders = () => (isTauri() ? (localStorage.getItem("nk-headers") ?? "").trim() : "");
 
 /** Địa chỉ dùng để gọi mạng: proxy cục bộ nếu cần, không thì chính server. */
 export function serverOrigin(): string {
   const s = realServer();
-  return proxyBase && s.startsWith("http://") ? proxyBase : s;
+  return proxyBase && (s.startsWith("http://") || proxyHeaders()) ? proxyBase : s;
 }
 
 /** Gọi trước khi render và mỗi lần đổi server; true nếu địa chỉ gọi mạng đã đổi (proxy mới). */
 export async function syncServerProxy(): Promise<boolean> {
-  if (!viaProxy) return false;
-  const s = realServer();
+  const hdrs = proxyHeaders();
   const old = proxyBase;
-  if (s.startsWith("http://")) {
+  if (!isIos && !hdrs) {
+    proxyBase = "";
+    return !!old;
+  }
+  const s = realServer();
+  if (s.startsWith("http://") || hdrs) {
     const { invoke } = await import("@tauri-apps/api/core");
-    proxyBase = await invoke<string>("set_server", { url: s });
+    proxyBase = await invoke<string>("set_server", { url: s, headers: hdrs });
   } else proxyBase = "";
   return proxyBase !== old;
 }
 
 // iOS thu hồi socket của app bị treo: proxy có thể đổi cổng khi app quay lại.
-if (viaProxy) {
+if (isTauri()) {
   document.addEventListener("visibilitychange", async () => {
     if (!document.hidden && proxyBase && (await syncServerProxy().catch(() => false))) location.reload();
   });

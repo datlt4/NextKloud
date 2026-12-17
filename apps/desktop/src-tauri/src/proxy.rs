@@ -14,6 +14,8 @@ pub struct Proxy {
     pub target: Arc<RwLock<Option<String>>>,
     /// Đoạn path đầu ngẫu nhiên: app khác trên máy không mượn được proxy.
     pub secret: String,
+    /// Header cố định gắn vào mọi request tới server (vd token của Pangolin).
+    pub headers: Arc<RwLock<Vec<(HeaderName, HeaderValue)>>>,
     client: reqwest::Client,
 }
 
@@ -46,7 +48,7 @@ impl Proxy {
         // reqwest dùng rustls không kèm provider: cài ring (cho server https)
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().expect("http client");
-        Self { target: Arc::new(RwLock::new(None)), secret, client }
+        Self { target: Arc::new(RwLock::new(None)), secret, headers: Arc::new(RwLock::new(Vec::new())), client }
     }
 
     fn router(self) -> Router {
@@ -83,6 +85,9 @@ async fn handle(p: &Proxy, req: Request) -> Result<Response, String> {
     for (k, v) in parts.headers.iter().filter(|(k, _)| !HOP.contains(&k.as_str()) && *k != header::ORIGIN && *k != header::REFERER) {
         rb = rb.header(k, v);
     }
+    for (k, v) in p.headers.read().unwrap().iter() {
+        rb = rb.header(k, v);
+    }
     if !matches!(parts.method, Method::GET | Method::HEAD) {
         rb = rb.body(reqwest::Body::wrap_stream(body.into_data_stream()));
     }
@@ -92,6 +97,16 @@ async fn handle(p: &Proxy, req: Request) -> Result<Response, String> {
         res = res.header(k.as_str(), v.as_bytes());
     }
     res.body(Body::from_stream(up.bytes_stream())).map_err(|e| e.to_string())
+}
+
+/// Đọc các dòng "Tên: giá trị"; dòng trống hoặc sai định dạng thì bỏ qua.
+pub fn parse_headers(text: &str) -> Vec<(HeaderName, HeaderValue)> {
+    text.lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            Some((HeaderName::from_bytes(k.trim().as_bytes()).ok()?, HeaderValue::from_str(v.trim()).ok()?))
+        })
+        .collect()
 }
 
 /// Bind 127.0.0.1 cổng trống; trả base URL và task phục vụ.
@@ -116,6 +131,14 @@ pub async fn alive(base: &str) -> bool {
 mod tests {
     use super::*;
     use axum::routing::{get, post};
+
+    #[test]
+    fn parses_header_lines() {
+        let h = parse_headers("P-Access-Token-Id: abc\n\nbad line\n P-Access-Token :  x:y \n");
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].1, "abc");
+        assert_eq!(h[1].1, "x:y");
+    }
 
     #[tokio::test]
     async fn forwards_range_body_and_cors() {

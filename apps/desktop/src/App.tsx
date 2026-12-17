@@ -1,5 +1,5 @@
 import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup, onMount, Suspense } from "solid-js";
-import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, realServer, syncServerProxy, serverOrigin, setPubLink, setSharedMode, sharedRootOf, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type SharedItem, type XferOpts } from "./api";
+import { SECRET_ROOT, api, isSecret, isSelfHostedWeb, proxyHeaders, isTauri, realServer, syncServerProxy, serverOrigin, setPubLink, setSharedMode, sharedRootOf, vaultSeen, type Entry, type LinkMeta, type Me, type OnConflict, type SharedItem, type XferOpts } from "./api";
 import { syncFromServer, ui, wallCss } from "./background";
 import { ResetForm } from "./forms";
 import { LookDialog } from "./look";
@@ -617,11 +617,14 @@ export default function App() {
     onCleanup(() => document.removeEventListener("click", close));
   });
 
+  const [hdrs, setHdrs] = createSignal(proxyHeaders());
+  const [adv, setAdv] = createSignal(!!proxyHeaders());
   let loginPw = "";
   const doLogin = async () => {
     setErr("");
     try {
       localStorage.setItem("nk-server", server());
+      localStorage.setItem("nk-headers", hdrs());
       await syncServerProxy();
       const r = await api.login(username(), password());
       localStorage.setItem("nk-token", r.token);
@@ -1369,6 +1372,14 @@ export default function App() {
               <Show when={!isSelfHostedWeb()}>
                 <label>{t("login.server")}</label>
                 <input value={server()} onInput={(e) => setServer(e.currentTarget.value)} placeholder="http://mini:8011" />
+              </Show>
+              <Show when={isTauri()}>
+                <button type="button" class="link sm" onClick={() => setAdv(!adv())}>{adv() ? t("login.advHide") : t("login.adv")}</button>
+                <Show when={adv()}>
+                  <label>{t("login.headers")}</label>
+                  <textarea class="hdr-ta" rows="3" spellcheck={false} value={hdrs()} onInput={(e) => setHdrs(e.currentTarget.value)} placeholder={"P-Access-Token-Id: ...\nP-Access-Token: ..."} />
+                  <p class="muted xs">{t("login.headersHint")}</p>
+                </Show>
               </Show>
               <label>{t("login.user")}</label>
               <input value={username()} onInput={(e) => setUsername(e.currentTarget.value)} autocomplete="username" />

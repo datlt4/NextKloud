@@ -12,8 +12,9 @@ struct ProxyState {
 
 /// Trỏ proxy tới server; trả base URL mà UI phải dùng thay địa chỉ server (đổi khi listener cũ đã chết).
 #[tauri::command]
-async fn set_server(state: State<'_, ProxyState>, url: String) -> Result<String, String> {
+async fn set_server(state: State<'_, ProxyState>, url: String, headers: Option<String>) -> Result<String, String> {
     *state.proxy.target.write().unwrap() = Some(url);
+    *state.proxy.headers.write().unwrap() = proxy::parse_headers(&headers.unwrap_or_default());
     let mut live = state.live.lock().await;
     if !proxy::alive(&live.0).await {
         live.1.abort();
