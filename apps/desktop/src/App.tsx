@@ -1374,7 +1374,7 @@ export default function App() {
                 <input value={server()} onInput={(e) => setServer(e.currentTarget.value)} placeholder="http://mini:8011" />
               </Show>
               <Show when={isTauri()}>
-                <button type="button" class="link sm" onClick={() => setAdv(!adv())}>{adv() ? t("login.advHide") : t("login.adv")}</button>
+                <button type="button" class="adv-toggle" classList={{ open: adv() }} onClick={() => setAdv(!adv())}><Icon name="chevron" size={14} /> {t("login.adv")}</button>
                 <Show when={adv()}>
                   <label>{t("login.headers")}</label>
                   <textarea class="hdr-ta" rows="3" spellcheck={false} value={hdrs()} onInput={(e) => setHdrs(e.currentTarget.value)} placeholder={"P-Access-Token-Id: ...\nP-Access-Token: ..."} />
