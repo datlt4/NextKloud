@@ -52,7 +52,6 @@ import { KanbanPage } from "./kanban";
 import { TrackerPage } from "./tracker";
 import { checkUpdate, installUpdate, restartApp, updateState } from "./updater";
 import { PublicGate, ShareDialog } from "./share";
-import { appOrigin, backToApp, openWebMode } from "./appweb";
 import { VersionsDialog } from "./versions";
 import { SecretGate, SecretSettings } from "./secret";
 import { syncAuth } from "./foldersync";
@@ -636,6 +635,19 @@ export default function App() {
 
   const [hdrs, setHdrs] = createSignal(proxyHeaders());
   const [adv, setAdv] = createSignal(!!proxyHeaders());
+  /** Mở trang Pangolin ngay trong app để nhập PIN; xong app quay lại và tự gắn cookie phiên vào mọi request. */
+  const pinLogin = async () => {
+    setErr("");
+    try {
+      localStorage.setItem("nk-server", server());
+      localStorage.setItem("nk-pin", "1");
+      await syncServerProxy();
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("pangolin_login", { url: server() });
+    } catch (e) {
+      setErr(String((e as Error)?.message ?? e));
+    }
+  };
   let loginPw = "";
   const doLogin = async () => {
     setErr("");
@@ -1396,8 +1408,8 @@ export default function App() {
                   <label>{t("login.headers")}</label>
                   <textarea class="hdr-ta" rows="3" spellcheck={false} value={hdrs()} onInput={(e) => setHdrs(e.currentTarget.value)} placeholder={"P-Access-Token-Id: ...\nP-Access-Token: ..."} />
                   <p class="muted xs">{t("login.headersHint")}</p>
-                  <button type="button" class="btn ghost sm web-mode" onClick={() => openWebMode(server())}><Icon name="globe" size={15} /> {t("login.webMode")}</button>
-                  <p class="muted xs">{t("login.webModeHint")}</p>
+                  <button type="button" class="btn ghost sm web-mode" onClick={pinLogin}><Icon name="lock" size={15} /> {t("login.pin")}</button>
+                  <p class="muted xs">{t("login.pinHint")}</p>
                 </Show>
               </Show>
               <label>{t("login.user")}</label>
@@ -1478,11 +1490,6 @@ export default function App() {
                     </button>
                   </Show>
                   <div class="menu-sep" />
-                  <Show when={appOrigin()}>
-                    <button onClick={backToApp}>
-                      <Icon name="back" /> {t("nav.backToApp")}
-                    </button>
-                  </Show>
                   <button onClick={logout}>
                     <Icon name="logout" /> {t("nav.logout")}
                   </button>

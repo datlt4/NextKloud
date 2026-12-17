@@ -26,23 +26,25 @@ const isIos = isTauri() && /iPhone|iPad|iPod/.test(navigator.userAgent);
 let proxyBase = "";
 /** Header cố định (mỗi dòng "Tên: giá trị", vd token Pangolin) gắn vào mọi request của app; web không dùng. */
 export const proxyHeaders = () => (isTauri() ? (localStorage.getItem("nk-headers") ?? "").trim() : "");
+/** Có header hoặc đã đăng nhập PIN Pangolin: mọi request đi qua proxy cục bộ để được gắn header/cookie. */
+const proxyOn = () => isTauri() && (!!proxyHeaders() || !!localStorage.getItem("nk-pin"));
 
 /** Địa chỉ dùng để gọi mạng: proxy cục bộ nếu cần, không thì chính server. */
 export function serverOrigin(): string {
   const s = realServer();
-  return proxyBase && (s.startsWith("http://") || proxyHeaders()) ? proxyBase : s;
+  return proxyBase && (s.startsWith("http://") || proxyOn()) ? proxyBase : s;
 }
 
 /** Gọi trước khi render và mỗi lần đổi server; true nếu địa chỉ gọi mạng đã đổi (proxy mới). */
 export async function syncServerProxy(): Promise<boolean> {
   const hdrs = proxyHeaders();
   const old = proxyBase;
-  if (!isIos && !hdrs) {
+  if (!isIos && !proxyOn()) {
     proxyBase = "";
     return !!old;
   }
   const s = realServer();
-  if (s.startsWith("http://") || hdrs) {
+  if (s.startsWith("http://") || proxyOn()) {
     const { invoke } = await import("@tauri-apps/api/core");
     proxyBase = await invoke<string>("set_server", { url: s, headers: hdrs });
   } else proxyBase = "";

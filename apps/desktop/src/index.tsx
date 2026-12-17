@@ -1,5 +1,4 @@
 import { render } from "solid-js/web";
-import { autoWeb } from "./appweb";
 import "./pathroute";
 import "./pane";
 import "./style.css";
@@ -15,7 +14,4 @@ document.addEventListener("touchmove", (e) => e.touches.length > 1 && e.preventD
 for (const g of ["gesturestart", "gesturechange"]) document.addEventListener(g, (e) => e.preventDefault());
 
 // iOS: proxy phải sẵn sàng trước khi App gọi server lần đầu
-autoWeb()
-  .catch(() => false)
-  .then((leaving) => leaving || syncServerProxy().catch(() => {}))
-  .then((skip) => skip === true || render(() => <App />, document.getElementById("root")!));
+syncServerProxy().catch(() => {}).finally(() => render(() => <App />, document.getElementById("root")!));

@@ -16,6 +16,8 @@ pub struct Proxy {
     pub secret: String,
     /// Header cố định gắn vào mọi request tới server (vd token của Pangolin).
     pub headers: Arc<RwLock<Vec<(HeaderName, HeaderValue)>>>,
+    /// Cookie phiên Pangolin lấy được sau khi nhập PIN (dạng "a=b; c=d").
+    pub cookie: Arc<RwLock<String>>,
     client: reqwest::Client,
 }
 
@@ -48,7 +50,7 @@ impl Proxy {
         // reqwest dùng rustls không kèm provider: cài ring (cho server https)
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().expect("http client");
-        Self { target: Arc::new(RwLock::new(None)), secret, headers: Arc::new(RwLock::new(Vec::new())), client }
+        Self { target: Arc::new(RwLock::new(None)), secret, headers: Arc::new(RwLock::new(Vec::new())), cookie: Arc::new(RwLock::new(String::new())), client }
     }
 
     fn router(self) -> Router {
@@ -87,6 +89,11 @@ async fn handle(p: &Proxy, req: Request) -> Result<Response, String> {
     }
     for (k, v) in p.headers.read().unwrap().iter() {
         rb = rb.header(k, v);
+    }
+    if let Ok(c) = HeaderValue::from_str(&p.cookie.read().unwrap()) {
+        if !c.is_empty() {
+            rb = rb.header(header::COOKIE, c);
+        }
     }
     if !matches!(parts.method, Method::GET | Method::HEAD) {
         rb = rb.body(reqwest::Body::wrap_stream(body.into_data_stream()));
