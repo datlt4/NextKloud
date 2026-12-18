@@ -4,7 +4,7 @@ POST /synthesize {"text": "...", "voice"?: "vi-VN-HoaiMyNeural", "rate"?: "+0%",
   -> mp3 (cache theo hash nội dung). Không truyền voice = tự nhận EN/VI/ZH.
   provider "vieneu" (= "auto", mặc định) | "vifast" | "zerotts" | "edge": engine ưu tiên cho tiếng Việt; ngôn ngữ khác luôn edge.
     VienEU/ViFast lỗi -> rớt edge; edge lỗi -> google và ngược lại ("google": google trước).
-  reuse (mặc định true): đoạn đã có mp3 của engine kia thì trả luôn, không tạo lại.
+  reuse: true = đoạn đã có mp3 của engine kia thì trả luôn. Mặc định chỉ true khi provider "auto"; chọn engine cụ thể thì phát/tạo đúng engine đó.
 GET  /detect?q=...     -> {"language": "vi"}
 GET  /voices           -> map ngôn ngữ -> voice mặc định
 GET  /health           -> {"status": "ok"}
@@ -550,8 +550,9 @@ class SynthBody(BaseModel):
     rate: str = ""
     # "vieneu" (= "auto") | "vifast" | "zerotts" | "edge": engine ưu tiên cho tiếng Việt; "google": ép google
     provider: str = "auto"
-    # có mp3 của engine kia rồi thì dùng luôn (nghe/tải trước); TTS tự động gửi false để tạo đúng engine
-    reuse: bool = True
+    # true: có mp3 của engine kia thì dùng luôn. Mặc định: chỉ khi provider "auto" (link công khai, không biết engine);
+    # chọn engine cụ thể thì phát/tạo đúng engine đó, không dùng mp3 của engine cũ
+    reuse: bool | None = None
 
 
 def _engine(p: str) -> str:
@@ -763,7 +764,8 @@ async def synthesize(b: SynthBody):
     keys["edge"] = ek
     pref = eng if eng in keys else "edge"
     order = [pref] + [e for e in keys if e != pref]
-    for e in order if b.reuse else order[:1]:
+    reuse = b.reuse if b.reuse is not None else (b.provider or "auto").lower() == "auto"
+    for e in order if reuse else order[:1]:
         if _cached(keys[e]):
             return _serve(keys[e])
     # Tạo bằng engine ưu tiên; VienEU/ViFast/ZeroTTS lỗi -> rớt edge (vẫn có tiếng để nghe, TTS tự động sẽ thử lại sau).
