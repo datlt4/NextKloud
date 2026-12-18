@@ -25,7 +25,7 @@ import kvgpu
 import zerotts.synthesizer as _zs
 from zerotts import ZeroTTS, normalize_vi_text
 from zerotts.audio import concat_with_silence
-from zerotts.chunking import chunk_text, clean_segment_punctuation, normalize_punctuation
+from zerotts.chunking import _pack_pieces, _split_by_words, clean_segment_punctuation, normalize_punctuation, split_sentences
 
 VOICE = os.environ.get("ZT_VOICE", "maichi")
 CHUNK_SEC = float(os.environ.get("ZT_CHUNK_SEC", "8"))
@@ -76,8 +76,29 @@ def say(seg: str, voice: str, depth: int = 0) -> list:
         return say(seg[:cut], voice, depth + 1) + say(seg[cut + 1:], voice, depth + 1)
 
 
+def chunk_vi(text: str, max_chars: int) -> list:
+    """Cắt theo dấu câu, mỗi đoạn <= max_chars: hết câu > , ; : — > ranh giới từ. Gộp các cụm ngắn liền nhau."""
+    units = []
+    for sent in split_sentences(text):
+        if len(sent) <= max_chars:
+            units.append(sent)
+            continue
+        atoms = []
+        for p in (p for p in re.split(r"(?<=[,;:—–])\s+", sent) if p.strip()):
+            atoms += [p] if len(p) <= max_chars else _split_by_words(p, max_chars)
+        units += _pack_pieces(atoms, max_chars)
+    return _pack_pieces(units, max_chars)
+
+
+def finish(seg: str, last: bool) -> str:
+    """Chuẩn hoá dấu như zerotts, nhưng đoạn bị cắt giữa câu (không phải đoạn cuối) kết bằng dấu phẩy, không hạ giọng như hết câu."""
+    out = clean_segment_punctuation(seg)
+    return out[:-1] + "," if out and not last and seg.rstrip()[-1:] not in ".!?…" else out
+
+
 def synth(text: str, voice: str) -> bytes:
-    segs = [clean_segment_punctuation(s) for s in chunk_text(normalize_punctuation(normalize_vi_text(tidy(text))), max_chunk_sec=CHUNK_SEC)]
+    cs = chunk_vi(normalize_punctuation(normalize_vi_text(tidy(text))), int(CHUNK_SEC * 15))
+    segs = [finish(s, i == len(cs) - 1) for i, s in enumerate(cs)]
     parts = []
     for s in (s for s in segs if re.search(r"\w", s)):
         parts += say(s, voice)
