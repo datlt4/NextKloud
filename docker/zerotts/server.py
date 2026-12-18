@@ -77,14 +77,15 @@ def say(seg: str, voice: str, depth: int = 0) -> list:
 
 
 def chunk_vi(text: str, max_chars: int) -> list:
-    """Cắt theo dấu câu, mỗi đoạn <= max_chars: hết câu > , ; : — > ranh giới từ. Gộp các cụm ngắn liền nhau."""
+    """Cắt theo dấu câu, mỗi đoạn <= max_chars: hết câu > , ; : — ( ) “ ” > ranh giới từ. Gộp các cụm ngắn liền nhau."""
     units = []
+    text = re.sub(r'"([^"]*)"', r"“\1”", text)  # "..." -> “...” (mở/đóng rõ ràng; trong đoạn sẽ thành nhịp nghỉ như dấu phẩy)
     for sent in split_sentences(text):
         if len(sent) <= max_chars:
             units.append(sent)
             continue
         atoms = []
-        for p in (p for p in re.split(r"(?<=[,;:—–])\s+", sent) if p.strip()):
+        for p in (p for p in re.split(r"(?<=[,;:—–)”])\s+|\s+(?=[(“])", sent) if p.strip()):
             atoms += [p] if len(p) <= max_chars else _split_by_words(p, max_chars)
         units += _pack_pieces(atoms, max_chars)
     return _pack_pieces(units, max_chars)
