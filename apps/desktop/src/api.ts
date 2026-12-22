@@ -311,7 +311,8 @@ export function token(): string | null {
 
 const JSON_H = { "Content-Type": "application/json" };
 
-async function req(path: string, init?: RequestInit) {
+/** raw: nội dung file người dùng (có thể là text/html hợp lệ) -> không coi HTML là lỗi proxy. */
+async function req(path: string, init?: RequestInit, raw = false) {
   const tok = token();
   const sec = path.startsWith("/api/secret");
   const vt = sec ? vaultToken() : null;
@@ -338,7 +339,7 @@ async function req(path: string, init?: RequestInit) {
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   // Server trả HTML thay vì JSON (sai địa chỉ server, proxy chặn...): báo rõ thay vì "Unexpected token '<'".
   const ct = r.headers.get("content-type") ?? "";
-  if (ct.includes("text/html") && (path.startsWith("/api/") || path.startsWith("/s/"))) {
+  if (!raw && ct.includes("text/html") && (path.startsWith("/api/") || path.startsWith("/s/"))) {
     throw new Error(t("c.badJson"));
   }
   return r;
@@ -825,8 +826,8 @@ export const api = {
     await req("/api/versions/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, ts }) });
   },
   async readBlob(path: string) {
-    if (pub) return (await req(pubFile(path))).blob();
-    return (await req(fileUrl(path) + ownQ(path, "?"))).blob();
+    if (pub) return (await req(pubFile(path), undefined, true)).blob();
+    return (await req(fileUrl(path) + ownQ(path, "?"), undefined, true)).blob();
   },
   /** Upload đang dở của chính mình (để resume): cùng vùng, path và size. */
   async uploadActive(path: string, size: number, mtime: number, owner?: string) {
@@ -917,8 +918,8 @@ export const api = {
     return (await r.json()) as { path: string; ok: boolean; error?: string }[];
   },
   async readText(path: string) {
-    if (pub) return (await req(pubUrl("text", { path }))).text();
-    const r = await req(fileUrl(path) + ownQ(path, "?"));
+    if (pub) return (await req(pubUrl("text", { path }), undefined, true)).text();
+    const r = await req(fileUrl(path) + ownQ(path, "?"), undefined, true);
     return r.text();
   },
   /** Link tải cả thư mục thành zip (stream trực tiếp, không qua RAM). */

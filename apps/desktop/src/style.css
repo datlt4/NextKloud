@@ -1253,3 +1253,6 @@ canvas.sh-thumb { object-fit: contain; }
 .pane-reload { position: absolute; right: 14px; bottom: 14px; z-index: 15; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); background: var(--input); color: var(--muted); cursor: pointer; opacity: .55; transition: opacity .15s; box-shadow: var(--shadow); }
 .pane-reload:hover { opacity: 1; color: inherit; }
 .web-mode { margin-top: 12px; width: 100%; justify-content: center; }
+.html-bar { display: flex; gap: 6px; margin-bottom: 8px; }
+.html-bar .active { background: var(--surface); color: var(--text); }
+.html-frame { width: 100%; height: 75dvh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
