@@ -712,7 +712,10 @@ export default function MarkdownView(props: {
     if (!a) return;
     e.preventDefault();
     // [[#^block]] / [[#Heading]]: nhảy trong chính bài này
-    if (!a.getAttribute("data-wiki") && a.getAttribute("data-anchor")) return jumpTo(decodeURIComponent(a.getAttribute("data-anchor")!));
+    if (!a.getAttribute("data-wiki") && a.getAttribute("data-anchor")) {
+      const an = decodeURIComponent(a.getAttribute("data-anchor")!);
+      return an.startsWith("^") && openFigure(an.slice(1)) ? undefined : jumpTo(an);
+    }
     if (!props.onOpenLink) return;
     props.onOpenLink(
       decodeURIComponent(a.getAttribute("data-wiki") ?? ""),
@@ -821,6 +824,22 @@ export default function MarkdownView(props: {
     // 3) cuộn tới heading / block (^id) nếu mở link có #section
     if (props.anchor) jumpTo(props.anchor, false);
   });
+
+  /** [[#^fig-x]]: block đó (hoặc block ngay trước, kiểu ảnh rồi chú thích) có ảnh -> mở xem ảnh thay vì cuộn. */
+  const openFigure = (id: string): boolean => {
+    const b = host?.querySelector(`.block-id[data-block="${CSS.escape(id)}"]`)?.closest<HTMLElement>(".md-block");
+    const img = b?.querySelector("img") ?? (b?.previousElementSibling as HTMLElement | null)?.querySelector("img");
+    if (!img) return false;
+    img.scrollIntoView({ block: "center" }); // kích hoạt lazy-load nếu ảnh chưa nạp
+    let tries = 0;
+    const tick = () => {
+      const u = img.getAttribute("src") ?? "";
+      if (u && !u.startsWith("data:")) return setLb({ src: origOf.get(u) ?? img.src, alt: img.alt });
+      if (++tries < 40 && img.isConnected) setTimeout(tick, 150);
+    };
+    tick();
+    return true;
+  };
 
   /** Nhảy tới block "^id" hoặc heading chứa chữ (link Obsidian). */
   const jumpTo = (anchor: string, smooth = true) => {
