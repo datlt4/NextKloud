@@ -708,6 +708,21 @@ export default function MarkdownView(props: {
     const t = e.target as HTMLElement;
     // bấm ảnh: xem toàn màn hình (ảnh to chữ nhỏ)
     if (t instanceof HTMLImageElement && t.closest(".md-content") && !t.closest("a") && t.src && !t.src.startsWith("data:")) return setLb({ src: origOf.get(t.getAttribute("src") ?? "") ?? t.src, alt: t.alt });
+    // link tới file ảnh ([[x.png|Hình 1]] hoặc [Hình 1](x.png)): xem ngay tại trang (lightbox), không rời bài đang đọc
+    const al = t.closest?.("a") as HTMLAnchorElement | null;
+    if (al && al.closest(".md-content")) {
+      const wiki = al.classList.contains("wiki-link") && !al.classList.contains("wiki-embed") ? decodeURIComponent(al.getAttribute("data-wiki") ?? "") : "";
+      const href = al.classList.contains("wiki-link") ? "" : (al.getAttribute("href") ?? "");
+      const raw = (wiki || (/^[a-z][a-z0-9+.-]*:|^#/i.test(href) ? "" : decodeURIComponent(href.split("#")[0].split("?")[0]))).split("|")[0].split("#")[0].trim();
+      if (raw && /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(raw)) {
+        e.preventDefault();
+        void resolveTarget(props.path, raw, imgIdx()).then((rp) => {
+          if (rp) setLb({ src: api.streamUrl(rp), alt: al.textContent ?? raw });
+          else if (wiki) props.onOpenLink?.(wiki);
+        });
+        return;
+      }
+    }
     const a = t.closest?.("a.wiki-link") as HTMLElement | null;
     if (!a) return;
     e.preventDefault();
