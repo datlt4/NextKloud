@@ -1,10 +1,18 @@
-// Nút nghe từng đoạn: dùng API TTS của NextKloud cùng origin (token đăng nhập trong localStorage).
+// Nghe từng đoạn như md Obsidian của NextKloud: play/pause, thanh tua, tốc độ. Dùng API TTS cùng server (cache mp3 chung).
 (function () {
   var tokV = "";
-  var tok = function () { return tokV; };
+  var defRate = 1;
   var engine = null;
-  var cur = null; // {btn, audio}
-  function hdr() { return { Authorization: "Bearer " + tok(), "Content-Type": "application/json" }; }
+  var cur = null; // {btn, audio, bar}
+  var RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  var IC = {
+    spk: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
+    play: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 4.5h4v15H6zM14 4.5h4v15h-4z"/></svg>',
+  };
+  function hdr() { return { Authorization: "Bearer " + tokV, "Content-Type": "application/json" }; }
+  function rate() { var r = parseFloat(localStorage.getItem("nk-rate") || ""); return r > 0 ? r : defRate; }
+  function fmt(s) { s = s || 0; return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
   async function getEngine() {
     if (engine) return engine;
     try {
@@ -15,29 +23,75 @@
   }
   function textOf(el) {
     var c = el.cloneNode(true);
-    c.querySelectorAll(".nk-tts,.katex,.katex-display,pre,.headerlink,script,style").forEach(function (n) { n.remove(); });
+    c.querySelectorAll(".nk-tts,.nk-bar,.arithmatex,.katex,.katex-display,pre,.headerlink,script,style").forEach(function (n) { n.remove(); });
     return (c.textContent || "").replace(/\s+/g, " ").trim();
   }
   function stop() {
     if (!cur) return;
-    cur.audio && cur.audio.pause();
-    cur.btn.classList.remove("on");
+    if (cur.audio) cur.audio.pause();
+    if (cur.bar) cur.bar.remove();
+    cur.btn.classList.remove("busy");
+    cur.btn.style.display = "";
     cur = null;
   }
+  function mkBar(me, el) {
+    var bar = document.createElement("div");
+    bar.className = "nk-bar";
+    var pp = document.createElement("button");
+    pp.type = "button";
+    pp.className = "nk-pp";
+    pp.innerHTML = IC.pause;
+    var t0 = document.createElement("span");
+    t0.className = "nk-t";
+    t0.textContent = "0:00";
+    var sk = document.createElement("input");
+    sk.type = "range";
+    sk.className = "nk-seek";
+    sk.min = 0; sk.max = 0; sk.step = 0.1; sk.value = 0;
+    var t1 = document.createElement("span");
+    t1.className = "nk-t";
+    t1.textContent = "0:00";
+    var sel = document.createElement("select");
+    sel.className = "nk-rate";
+    sel.title = "Tốc độ";
+    var cr = rate();
+    RATES.concat(RATES.indexOf(cr) < 0 ? [cr] : []).sort(function (a, b) { return a - b; }).forEach(function (r) {
+      var o = document.createElement("option");
+      o.value = r; o.textContent = r + "×"; o.selected = r === cr;
+      sel.appendChild(o);
+    });
+    bar.append(pp, t0, sk, t1, sel);
+    pp.onclick = function () {
+      var a = me.audio;
+      if (!a) return;
+      if (a.paused) { a.play(); pp.innerHTML = IC.pause; } else { a.pause(); pp.innerHTML = IC.play; }
+    };
+    sk.oninput = function () { if (me.audio) me.audio.currentTime = +sk.value; };
+    sel.onchange = function () { localStorage.setItem("nk-rate", sel.value); if (me.audio) me.audio.playbackRate = +sel.value; };
+    me.ui = {
+      meta: function (d) { sk.max = d; t1.textContent = fmt(d); },
+      time: function (p, d) { sk.value = p; t0.textContent = fmt(p); sk.style.setProperty("--p", (d ? Math.min(100, (p / d) * 100) : 0) + "%"); },
+    };
+    if (el.tagName === "LI") el.insertAdjacentElement("afterbegin", bar); else el.insertAdjacentElement("beforebegin", bar);
+    return bar;
+  }
   async function play(btn, el, all) {
-    var same = cur && cur.btn === btn;
     stop();
-    if (same) return;
     var text = textOf(el);
     if (!text) return;
-    var me = (cur = { btn: btn, audio: null });
-    btn.classList.add("on");
+    var me = (cur = { btn: btn, audio: null, bar: null });
+    btn.classList.add("busy");
     try {
       var r = await fetch("/api/tts/synthesize", { method: "POST", headers: hdr(), body: JSON.stringify({ text: text, provider: await getEngine() }) });
       if (!r.ok) throw new Error(r.status);
       var url = URL.createObjectURL(await r.blob());
       if (cur !== me) return;
       var a = (me.audio = new Audio(url));
+      a.playbackRate = rate();
+      me.bar = mkBar(me, el);
+      btn.style.display = "none";
+      a.onloadedmetadata = function () { me.ui.meta(a.duration || 0); };
+      a.ontimeupdate = function () { me.ui.time(a.currentTime || 0, a.duration || 0); };
       a.onended = function () {
         stop();
         var next = all[all.indexOf(btn) + 1];
@@ -47,10 +101,11 @@
       await a.play();
     } catch (e) { if (cur === me) stop(); }
   }
-  // token đăng nhập do trang NextKloud chứa iframe gửi sang (site có thể khác origin với app, vd app desktop)
+  // token đăng nhập + tốc độ mặc định do trang NextKloud chứa iframe gửi sang (site có thể khác origin với app, vd app desktop)
   window.addEventListener("message", function (e) {
     if (e.source !== window.parent || !e.data || e.data.nk !== "tok" || !e.data.token || tokV) return;
     tokV = e.data.token;
+    if (e.data.rate > 0) defRate = e.data.rate;
     init();
   });
   document.addEventListener("DOMContentLoaded", function () {
@@ -59,15 +114,14 @@
   function init() {
     var root = document.querySelector(".md-content__inner");
     if (!root) return;
-    var els = root.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li:not(:has(p))");
     var btns = [];
-    els.forEach(function (el) {
-      if (el.closest("pre,.highlight,.arithmatex,table,.md-nav") || !textOf(el)) return;
+    root.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li:not(:has(p))").forEach(function (el) {
+      if (el.closest("pre,.highlight,.arithmatex,table,.md-nav,.nk-bar") || !textOf(el)) return;
       var b = document.createElement("button");
       b.className = "nk-tts";
       b.type = "button";
       b.title = "Nghe";
-      b.textContent = "🔊";
+      b.innerHTML = IC.spk;
       btns.push(b);
       b.addEventListener("click", function (e) { e.preventDefault(); play(b, el, btns); });
       el.insertBefore(b, el.firstChild);

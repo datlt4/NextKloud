@@ -1,6 +1,7 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { onEsc, inField } from "../esc";
 import { api, token } from "../api";
+import { ui } from "../background";
 import { Icon } from "../icons";
 import { t } from "../i18n";
 
@@ -14,7 +15,7 @@ export default function SiteView(props: { path: string }) {
   let fr: HTMLIFrameElement | undefined;
   const onMsg = (e: MessageEvent) => {
     if (!fr || e.source !== fr.contentWindow || e.data?.nk !== "tok?") return;
-    fr.contentWindow?.postMessage({ nk: "tok", token: token() }, new URL(url(), location.href).origin);
+    fr.contentWindow?.postMessage({ nk: "tok", token: token(), rate: ui().ttsRate }, new URL(url(), location.href).origin);
   };
   window.addEventListener("message", onMsg);
   onCleanup(() => window.removeEventListener("message", onMsg));
