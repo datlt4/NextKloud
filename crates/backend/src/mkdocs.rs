@@ -245,7 +245,7 @@ async fn do_build(s: AppState, me: Uuid, oid: Uuid, p: String, dest: String, pro
         add(&mut tar, &format!("src/{}", rel(a)), &data)?;
     }
     let title = p.rsplit('/').next().unwrap_or(&p).to_string();
-    let man = serde_json::json!({ "title": title, "root": rel(&p).trim_matches('/'), "refs": refs });
+    let man = serde_json::json!({ "title": title, "root": if p == scope { String::new() } else { rel(&p) }, "refs": refs });
     add(&mut tar, "manifest.json", man.to_string().as_bytes())?;
     let body = tar.into_inner().map_err(ierr)?;
 

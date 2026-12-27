@@ -35,7 +35,7 @@ const P: Record<string, string> = {
   pause: "M9 5v14M15 5v14",
   check: "M5 12l5 5 9-10",
   // viên đá nhiều mặt kiểu logo Obsidian
-  mkdocs: "M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h6M8 11h6",
+  mkdocs: "M14.2 5.2a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0zM3 9.5v9.5l9 3 9-3V9.5l-9 4.5zM12 14v8",
   obsidian: "M12 2.5l6.5 5-1.8 9.5L12 21.5l-5.6-4.2L5 8.2zM12 2.5l-2.2 8.3L12 21.5M9.8 10.8l8.7-3.3M9.8 10.8L5 8.2M9.8 10.8l6.9 6.2",
   bookmark: "M6 3h12v18l-6-4.5L6 21z",
   note: "M4 4h16v12H9l-5 4zM8 8.5h8M8 12h5",
@@ -100,7 +100,7 @@ export const VAULTS = "Obsidian Vaults";
 
 export function kindOf(name: string, isDir: boolean, path = ""): { icon: string; color: string } {
   if (isDir) {
-    if (name.endsWith("-mkdocs")) return { icon: "mkdocs", color: "#3f51b5" };
+    if (name.endsWith("-mkdocs")) return { icon: "mkdocs", color: "#5b7cfa" };
     const vault = path === VAULTS || (path.startsWith(VAULTS + "/") && !path.slice(VAULTS.length + 1).includes("/"));
     return vault ? { icon: "obsidian", color: "#7c3aed" } : { icon: "folder", color: "#e07a45" };
   }
