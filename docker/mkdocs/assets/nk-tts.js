@@ -21,6 +21,18 @@
     } catch (e) { engine = "auto"; }
     return engine;
   }
+  // text -> Promise<blob URL>: dùng chung cho nghe, đọc trước 3 đoạn kế và "Tải trước"
+  var cache = {};
+  function audioUrl(text) {
+    if (!cache[text]) {
+      cache[text] = (async function () {
+        var r = await fetch("/api/tts/synthesize", { method: "POST", headers: hdr(), body: JSON.stringify({ text: text, provider: await getEngine() }) });
+        if (!r.ok) throw new Error(r.status);
+        return URL.createObjectURL(await r.blob());
+      })().catch(function (e) { delete cache[text]; throw e; });
+    }
+    return cache[text];
+  }
   function textOf(el) {
     var c = el.cloneNode(true);
     c.querySelectorAll(".nk-tts,.nk-bar,.arithmatex,.katex,.katex-display,pre,.headerlink,script,style").forEach(function (n) { n.remove(); });
@@ -69,6 +81,7 @@
     sk.oninput = function () { if (me.audio) me.audio.currentTime = +sk.value; };
     sel.onchange = function () { localStorage.setItem("nk-rate", sel.value); if (me.audio) me.audio.playbackRate = +sel.value; };
     me.ui = {
+      busy: function (on) { sk.disabled = pp.disabled = on; if (on) { t0.textContent = "Đang tạo…"; t0.classList.add("nk-gen"); } else t0.classList.remove("nk-gen"); },
       meta: function (d) { sk.max = d; t1.textContent = fmt(d); },
       time: function (p, d) { sk.value = p; t0.textContent = fmt(p); sk.style.setProperty("--p", (d ? Math.min(100, (p / d) * 100) : 0) + "%"); },
     };
@@ -80,16 +93,15 @@
     var text = textOf(el);
     if (!text) return;
     var me = (cur = { btn: btn, audio: null, bar: null });
-    btn.classList.add("busy");
+    me.bar = mkBar(me, el);
+    me.ui.busy(true);
+    btn.style.display = "none";
     try {
-      var r = await fetch("/api/tts/synthesize", { method: "POST", headers: hdr(), body: JSON.stringify({ text: text, provider: await getEngine() }) });
-      if (!r.ok) throw new Error(r.status);
-      var url = URL.createObjectURL(await r.blob());
+      var url = await audioUrl(text);
       if (cur !== me) return;
       var a = (me.audio = new Audio(url));
       a.playbackRate = rate();
-      me.bar = mkBar(me, el);
-      btn.style.display = "none";
+      me.ui.busy(false);
       a.onloadedmetadata = function () { me.ui.meta(a.duration || 0); };
       a.ontimeupdate = function () { me.ui.time(a.currentTime || 0, a.duration || 0); };
       a.onended = function () {
@@ -98,6 +110,11 @@
         if (next) next.click();
       };
       a.onerror = stop;
+      // đọc trước 3 đoạn kế để chuyển đoạn không phải chờ
+      for (var k = 1; k <= 3; k++) {
+        var nb = all[all.indexOf(btn) + k];
+        if (nb && nb._el) audioUrl(textOf(nb._el)).catch(function () {});
+      }
       await a.play();
     } catch (e) { if (cur === me) stop(); }
   }
@@ -122,9 +139,52 @@
       b.type = "button";
       b.title = "Nghe";
       b.innerHTML = IC.spk;
+      b._el = el;
       btns.push(b);
       b.addEventListener("click", function (e) { e.preventDefault(); play(b, el, btns); });
       el.insertBefore(b, el.firstChild);
     });
+    if (btns.length) topBar(root, btns);
+  }
+  function topBar(root, btns) {
+    var bar = document.createElement("div");
+    bar.className = "nk-top";
+    var all = document.createElement("button");
+    all.type = "button";
+    all.innerHTML = IC.spk + " <span>Đọc cả bài</span>";
+    var pre = document.createElement("button");
+    pre.type = "button";
+    pre.textContent = "Tải trước";
+    pre.title = "Tạo sẵn giọng đọc cho cả bài";
+    var st = document.createElement("span");
+    st.className = "nk-st";
+    bar.append(all, pre, st);
+    root.insertAdjacentElement("afterbegin", bar);
+    all.onclick = function () {
+      if (cur) return stop();
+      btns[0].click();
+    };
+    var running = false;
+    var done = false;
+    pre.onclick = async function () {
+      if (running) { running = false; return; }
+      running = true;
+      pre.textContent = "Dừng tải";
+      var todo = btns.map(function (b) { return textOf(b._el); }).filter(Boolean);
+      var n = 0, failed = 0, i = 0;
+      st.textContent = "Đang tải trước 0/" + todo.length;
+      async function worker() {
+        while (running && i < todo.length) {
+          var t = todo[i++];
+          try { await audioUrl(t); } catch (e) { failed++; }
+          n++;
+          st.textContent = "Đang tải trước " + n + "/" + todo.length;
+        }
+      }
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      pre.textContent = "Tải trước";
+      st.textContent = running ? (failed ? "Đã tải trước (lỗi " + failed + " đoạn)" : "Đã tải trước " + todo.length + " đoạn") : "Đã dừng " + n + "/" + todo.length;
+      running = false;
+    };
   }
 })();

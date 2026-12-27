@@ -10,3 +10,8 @@
 .nk-seek::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--md-accent-fg-color); }
 .nk-rate { height: 28px; min-width: 56px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--md-default-fg-color--lightest); background: var(--md-default-bg-color); color: var(--md-default-fg-color); font-size: 12px; text-align: center; cursor: pointer; }
 .md-typeset .arithmetic, .katex-display { overflow-x: auto; overflow-y: hidden; }
+.nk-bar .nk-t.nk-gen { color: var(--md-accent-fg-color); animation: nk-pulse 1.1s ease-in-out infinite; min-width: 6em; }
+.nk-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 6px 10px; background: var(--md-code-bg-color); border: 1px solid var(--md-default-fg-color--lightest); border-radius: 10px; font-size: 12px; }
+.nk-top button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--md-default-fg-color--lightest); background: var(--md-default-bg-color); color: var(--md-default-fg-color); font-size: 12px; cursor: pointer; }
+.nk-top button:hover { border-color: var(--md-accent-fg-color); color: var(--md-accent-fg-color); }
+.nk-top .nk-st { color: var(--md-default-fg-color--light); }
