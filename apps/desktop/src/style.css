@@ -841,7 +841,7 @@ details[open] > summary.callout-title::before { transform: rotate(90deg); }
 .fs-btn:hover { color: var(--text); }
 /* fullscreen: nền + lấp đầy, nội dung cuộn được */
 /* "full màn hình" = lấp đầy khung trình duyệt (giữ chrome/nút điều hướng), KHÔNG dùng Fullscreen API */
-.pdf-wrap.vw-wide, .office-wrap.vw-wide, .drawio-wrap.vw-wide, .excali-wrap.vw-wide {
+.pdf-wrap.vw-wide, .office-wrap.vw-wide, .drawio-wrap.vw-wide, .excali-wrap.vw-wide, .site-wrap.vw-wide {
   position: fixed; inset: 0; z-index: 90; background: var(--surface);
   height: 100dvh; max-height: none; min-height: 0; margin: 0; padding: 10px;
   border: 0; border-radius: 0;
@@ -1258,3 +1258,6 @@ canvas.sh-thumb { object-fit: contain; }
 .html-frame { width: 100%; height: 75dvh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .site-wrap { height: calc(100dvh - 150px); min-height: 480px; }
 .site-frame { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.site-wrap { position: relative; }
+.site-wrap .fs-btn { top: auto; bottom: 14px; right: 22px; z-index: 50; }
+.site-wrap.vw-wide .site-frame { height: 100%; }
