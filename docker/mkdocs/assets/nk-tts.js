@@ -88,6 +88,7 @@
     if (el.tagName === "LI") el.insertAdjacentElement("afterbegin", bar); else el.insertAdjacentElement("beforebegin", bar);
     return bar;
   }
+  var chain = false; // chỉ tự sang đoạn kế khi bấm 'Đọc cả bài'
   async function play(btn, el, all) {
     stop();
     var text = textOf(el);
@@ -107,7 +108,7 @@
       a.onended = function () {
         stop();
         var next = all[all.indexOf(btn) + 1];
-        if (next) next.click();
+        if (chain && next) next.click();
       };
       a.onerror = stop;
       // đọc trước 3 đoạn kế để chuyển đoạn không phải chờ
@@ -141,7 +142,7 @@
       b.innerHTML = IC.spk;
       b._el = el;
       btns.push(b);
-      b.addEventListener("click", function (e) { e.preventDefault(); play(b, el, btns); });
+      b.addEventListener("click", function (e) { e.preventDefault(); if (e.isTrusted) chain = false; play(b, el, btns); });
       el.insertBefore(b, el.firstChild);
     });
     if (btns.length) topBar(root, btns);
@@ -162,6 +163,7 @@
     root.insertAdjacentElement("afterbegin", bar);
     all.onclick = function () {
       if (cur) return stop();
+      chain = true;
       btns[0].click();
     };
     var running = false;
