@@ -25,6 +25,8 @@ services:
       # Chunk upload ghi tạm ở đây rồi stream lên RustFS (multipart).
       - STAGING_DIR=/data/staging
       - TTS_URL=http://tts:8016
+      # Service build MkDocs (nút "Chuyển sang MkDocs" của thư mục markdown).
+      - MKDOCS_URL=http://mkdocs:8017
       # Dùng OnlyOffice sẵn có trên mini PC (port 8027), trình duyệt đi qua proxy /oo của backend.
       - ONLYOFFICE_URL=http://host.docker.internal:8027
       - ONLYOFFICE_JWT_SECRET=${ONLYOFFICE_JWT_SECRET:-}
@@ -86,6 +88,12 @@ services:
     depends_on:
       - vieneu
       - vifast
+
+  # Build site MkDocs (material) từ thư mục markdown/Obsidian; chỉ chạy khi backend gọi /build.
+  mkdocs:
+    image: "${NEXTKLOUD_MKDOCS_IMAGE:-hienanh/nextkloud-mkdocs}:latest"
+    container_name: nextkloud-mkdocs
+    restart: unless-stopped
 
   # Adapter VienEU TTS tiếng Việt (Gradio, CPU): giọng Ngọc Huyền.
   # Image build sẵn trên mini PC (hienanh/vieneu-cpu). Chạy lẻ trước đây thì xoá:

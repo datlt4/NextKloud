@@ -28,6 +28,7 @@ function reloadOnStale<T>(p: Promise<T>): Promise<T> {
   });
 }
 const TextView = lazy(() => reloadOnStale(import("./viewers/TextView")));
+const SiteView = lazy(() => reloadOnStale(import("./viewers/SiteView")));
 const ImageView = lazy(() => reloadOnStale(import("./viewers/ImageView")));
 const VideoView = lazy(() => reloadOnStale(import("./viewers/VideoView")));
 const PdfView = lazy(() => reloadOnStale(import("./viewers/PdfView")));
@@ -856,10 +857,26 @@ export default function App() {
     }
   };
 
+  /** Thư mục markdown -> site MkDocs nằm cạnh (thư mục được chia sẻ thì tạo ở MkDocs/ trong kho của mình). */
+  const makeMkdocs = async (path: string) => {
+    setErr("");
+    setWorking(t("mk.building"));
+    try {
+      const dest = await api.mkdocsBuild(path, (d, n) => setWorking(`${t("mk.building")} ${d}/${n}`));
+      flash(t("mk.done", { dest }));
+      refresh();
+      refreshMe();
+    } catch (e) {
+      fail({ message: errText(e) }, t("mk.convert"));
+    } finally {
+      setWorking(null);
+    }
+  };
+
   /** File chưa có trình xem trước đang hỏi tải xuống. */
   const [noPrev, setNoPrev] = createSignal<{ path: string; name: string; size?: number } | null>(null);
   const openEntry = async (f: Entry) => {
-    if (f.is_dir) return load(f.path);
+    if (f.is_dir) return f.name.endsWith("-mkdocs") && !isSecret(f.path) ? setOpen({ path: f.path, name: f.name, kind: "site" }) : load(f.path);
     // kết quả tìm theo nội dung: mở tới đoạn khớp
     if (f.snippet !== undefined) return openAt(f.path, `q:${query().trim()}`);
     const path = f.path;
@@ -1295,6 +1312,11 @@ export default function App() {
           <Show when={p.f.is_dir && !isSecret(p.f.path)}>
             <button onClick={() => { closeMenu(); const a = document.createElement("a"); a.href = api.zipDownloadUrl(p.f.path); a.click(); }}>
               <Icon name="download" /> {t("f.zip")}
+            </button>
+          </Show>
+          <Show when={p.f.is_dir && !pub() && !isSecret(p.f.path) && !p.f.name.endsWith("-mkdocs")}>
+            <button onClick={() => { closeMenu(); void makeMkdocs(p.f.path); }}>
+              <Icon name="mkdocs" /> {t("mk.convert")}
             </button>
           </Show>
           <Show when={inShared()}>
@@ -1885,6 +1907,9 @@ export default function App() {
                         </Match>
                         <Match when={open()!.kind === "text"}>
                           <TextView path={open()!.path} />
+                        </Match>
+                        <Match when={open()!.kind === "site"}>
+                          <SiteView path={open()!.path} />
                         </Match>
                         <Match when={open()!.kind === "image"}>
                           {(() => {

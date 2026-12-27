@@ -141,6 +141,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tts: ${{ steps.f.outputs.tts }}
+      mkdocs: ${{ steps.f.outputs.mkdocs }}
     steps:
       - uses: actions/checkout@v4
       - id: f
@@ -149,6 +150,8 @@ jobs:
           filters: |
             tts:
               - 'docker/tts/**'
+            mkdocs:
+              - 'docker/mkdocs/**'
 
   # TTS voice service (edge-tts + LibreTranslate detect). Same flow, own image.
   tts:
@@ -205,5 +208,63 @@ jobs:
         run: |
           V=$(node -p "require('../apps/desktop/package.json').version")
           I=${{ secrets.DOCKERHUB_USERNAME }}/nextkloud-tts
+          docker buildx imagetools create -t $I:latest -t $I:$V $(printf "$I@sha256:%s " *)
+          docker buildx imagetools inspect $I:latest
+
+  # MkDocs build service (docker/mkdocs). Same flow, own image.
+  mkdocs:
+    needs: [check, changes]
+    if: github.event_name == 'push' && needs.changes.outputs.mkdocs == 'true'
+    strategy:
+      matrix:
+        include:
+          - { platform: linux/amd64, os: ubuntu-latest }
+          - { platform: linux/arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/mkdocs/Dockerfile
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ secrets.DOCKERHUB_USERNAME }}/nextkloud-mkdocs,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=mkdocs-${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=mkdocs-${{ matrix.platform }}
+      - run: mkdir -p digests-mkdocs && touch "digests-mkdocs/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-mkdocs-${{ strategy.job-index }}
+          path: digests-mkdocs/*
+          retention-days: 1
+
+  mkdocs-manifest:
+    needs: mkdocs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: digests-mkdocs
+          pattern: digests-mkdocs-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Tag the multi-arch image
+        working-directory: digests-mkdocs
+        run: |
+          V=$(node -p "require('../apps/desktop/package.json').version")
+          I=${{ secrets.DOCKERHUB_USERNAME }}/nextkloud-mkdocs
           docker buildx imagetools create -t $I:latest -t $I:$V $(printf "$I@sha256:%s " *)
           docker buildx imagetools inspect $I:latest

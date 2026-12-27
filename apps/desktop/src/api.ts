@@ -539,6 +539,20 @@ export const api = {
     const j = (await r.json()) as { files?: number; job?: string };
     return j.job ? this.waitJob(j.job, o?.progress) : { files: j.files ?? 0 };
   },
+  /** Chuyển thư mục markdown thành site MkDocs cạnh nó; trả đường dẫn đích sau khi build xong. */
+  async mkdocsBuild(path: string, progress?: (done: number, total: number) => void) {
+    const owner = ownerFor(path);
+    const r = await req("/api/mkdocs/build", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, ...(owner ? { owner } : {}) }) });
+    const j = (await r.json()) as { job: string; dest: string };
+    await this.waitJob(j.job, progress);
+    return j.dest;
+  },
+  /** URL (đã kèm token) của site MkDocs để nhúng iframe. */
+  async mkdocsOpen(path: string) {
+    const owner = ownerFor(path);
+    const r = await req("/api/mkdocs/open", { method: "POST", headers: JSON_H, body: JSON.stringify({ path, ...(owner ? { owner } : {}) }) });
+    return serverOrigin() + ((await r.json()) as { url: string }).url;
+  },
   /** Chờ job chạy nền (chuyển/chép thư mục lớn) xong, báo tiến độ. */
   async waitJob(id: string, progress?: (done: number, total: number) => void) {
     for (;;) {

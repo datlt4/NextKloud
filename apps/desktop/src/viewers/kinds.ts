@@ -1,4 +1,4 @@
-export type VKind = "image" | "video" | "audio" | "pdf" | "zip" | "epub" | "drawio" | "excalidraw" | "office" | "markdown" | "text" | "other";
+export type VKind = "image" | "video" | "audio" | "pdf" | "zip" | "epub" | "drawio" | "excalidraw" | "office" | "markdown" | "text" | "site" | "other";
 
 const IMAGE = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"]);
 const VIDEO = new Set(["mp4", "m4v", "mov", "mkv", "webm", "avi", "3gp", "wmv", "flv", "mpg", "mpeg"]);
@@ -12,6 +12,7 @@ export function extOfName(name: string): string {
 }
 
 export function viewerKind(name: string): VKind {
+  if (name.endsWith("-mkdocs")) return "site"; // thư mục site MkDocs (xem trong iframe)
   const e = extOfName(name);
   if (e === "md" || e === "markdown") return "markdown";
   if (IMAGE.has(e)) return "image";

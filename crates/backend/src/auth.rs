@@ -67,6 +67,24 @@ pub fn verify_dl_token(token: &str, dec: &DecodingKey) -> Result<DlClaims, Strin
     decode::<DlClaims>(token, dec, &Validation::default()).map(|d| d.claims).map_err(|e| e.to_string())
 }
 
+/// Vé xem site MkDocs (iframe không gửi được header): token nằm trong đường dẫn, sống 12 giờ, chỉ dùng cho /api/site.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiteClaims {
+    pub sub: Uuid,
+    pub root: String,
+    pub site: bool,
+    pub exp: usize,
+}
+
+pub fn create_site_token(owner: Uuid, root: &str, enc: &EncodingKey) -> Result<String, String> {
+    let exp = (chrono::Utc::now() + chrono::Duration::hours(12)).timestamp() as usize;
+    encode(&Header::default(), &SiteClaims { sub: owner, root: root.into(), site: true, exp }, enc).map_err(|e| e.to_string())
+}
+
+pub fn verify_site_token(token: &str, dec: &DecodingKey) -> Result<SiteClaims, String> {
+    decode::<SiteClaims>(token, dec, &Validation::default()).map(|d| d.claims).map_err(|e| e.to_string())
+}
+
 /// Vé mở SSE (EventSource không gửi được header): sống 1 phút, không dùng thay login/download được.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvClaims {

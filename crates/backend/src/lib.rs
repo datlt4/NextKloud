@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod tracker;
 pub mod kanban;
 pub mod linkpreview;
+pub mod mkdocs;
 pub mod notes;
 pub mod office;
 pub mod ooproxy;

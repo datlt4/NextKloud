@@ -1,0 +1,4 @@
+.nk-tts { border: 0; background: none; cursor: pointer; font-size: .7rem; opacity: .3; padding: 0 .4em 0 0; vertical-align: middle; }
+.nk-tts:hover, .nk-tts.on { opacity: 1; }
+.nk-tts.on { filter: drop-shadow(0 0 3px #e8704a); }
+.md-typeset .arithmetic, .katex-display { overflow-x: auto; overflow-y: hidden; }

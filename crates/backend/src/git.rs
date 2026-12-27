@@ -333,7 +333,7 @@ async fn full(db: &PgPool, base: &Path, w: &str, user: Uuid, prefix: &str) -> Re
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn apply(
+pub(crate) async fn apply(
     db: &PgPool,
     store: &Store,
     user: Uuid,
