@@ -1549,7 +1549,6 @@ export default function App() {
               <div class="scrim only-mobile" onClick={() => setSideOpen(false)} />
             </Show>
             <aside class="side glass" classList={{ open: sideOpen(), mini: sideMini() }}>
-              <button class="icon-btn side-toggle hide-sm" title={sideMini() ? t("nav.expand") : t("nav.collapse")} onClick={() => { const v = !sideMini(); setSideMini(v); localStorage.setItem("nk-side-mini", v ? "1" : "0"); }}><Icon name="chevron" size={16} /></button>
               <div class="side-brand only-mobile"><Logo /></div>
               <Show when={pubLink()}>
                 {(pl) => (
@@ -1615,6 +1614,7 @@ export default function App() {
                 </nav>
               </Show>
               <div class="side-foot">
+                <button class="nav side-toggle hide-sm" title={sideMini() ? t("nav.expand") : t("nav.collapse")} onClick={() => { const v = !sideMini(); setSideMini(v); localStorage.setItem("nk-side-mini", v ? "1" : "0"); }}><Icon name="chevron" size={16} /> <span>{t("nav.collapse")}</span></button>
                 <Show when={me() && !pub()}>
                   <div class="quota">
                     <div class="quota-txt">
