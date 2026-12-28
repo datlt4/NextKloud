@@ -101,6 +101,7 @@ export default function App() {
   const [sort, setSort] = createSignal<{ key: SortKey; asc: boolean }>({ key: "name", asc: true });
   const [view, setView] = createSignal<"list" | "grid">((localStorage.getItem("nk-view") as "grid") || "list");
   const [sideOpen, setSideOpen] = createSignal(false);
+  const [sideMini, setSideMini] = createSignal(localStorage.getItem("nk-side-mini") === "1");
   const [menuFor, setMenuFor] = createSignal<string | null>(null);
   const [shareFor, setShareFor] = createSignal<{ path: string } | null>(null);
   const [versionsFor, setVersionsFor] = createSignal<string | null>(null);
@@ -1547,7 +1548,8 @@ export default function App() {
             <Show when={sideOpen()}>
               <div class="scrim only-mobile" onClick={() => setSideOpen(false)} />
             </Show>
-            <aside class="side glass" classList={{ open: sideOpen() }}>
+            <aside class="side glass" classList={{ open: sideOpen(), mini: sideMini() }}>
+              <button class="icon-btn side-toggle hide-sm" title={sideMini() ? t("nav.expand") : t("nav.collapse")} onClick={() => { const v = !sideMini(); setSideMini(v); localStorage.setItem("nk-side-mini", v ? "1" : "0"); }}><Icon name="chevron" size={16} /></button>
               <div class="side-brand only-mobile"><Logo /></div>
               <Show when={pubLink()}>
                 {(pl) => (
@@ -1561,33 +1563,33 @@ export default function App() {
               </Show>
               <nav hidden={pub()}>
                 <button class="nav" classList={{ active: page() === "files" && !inShared() && !prefix() && !open() }} onClick={() => (leaveShared(), load(""))}>
-                  <Icon name="home" /> {t("nav.files")}
+                  <Icon name="home" /> <span>{t("nav.files")}</span>
                 </button>
                 <button class="nav" classList={{ active: page() === "kanban" }} onClick={() => { setPage("kanban"); setSideOpen(false); }}>
-                  <Icon name="kanban" /> {t("nav.deck")}
+                  <Icon name="kanban" /> <span>{t("nav.deck")}</span>
                 </button>
                 <button class="nav" classList={{ active: page() === "tasks" }} onClick={() => { setPage("tasks"); setSideOpen(false); }}>
-                  <Icon name="check" /> {t("nav.track")}
+                  <Icon name="check" /> <span>{t("nav.track")}</span>
                 </button>
                 <button class="nav" classList={{ active: inShared() }} onClick={() => { enterShared(""); setSideOpen(false); }}>
-                  <Icon name="users" /> {t("nav.shared")}
+                  <Icon name="users" /> <span>{t("nav.shared")}</span>
                 </button>
                 <button class="nav" classList={{ active: page() === "notes" }} onClick={() => { setPage("notes"); setSideOpen(false); }}>
-                  <Icon name="note" /> {t("nav.notes")}
+                  <Icon name="note" /> <span>{t("nav.notes")}</span>
                 </button>
                 <button class="nav" classList={{ active: page() === "trash" }} onClick={() => { setPage("trash"); setSideOpen(false); }}>
-                  <Icon name="trash" /> {t("nav.trash")}
+                  <Icon name="trash" /> <span>{t("nav.trash")}</span>
                 </button>
                 <button class="nav" classList={{ active: page() === "secret" || inSecret() }} onClick={openSecret}>
-                  <Icon name="lock" /> {t("nav.secret")}
+                  <Icon name="lock" /> <span>{t("nav.secret")}</span>
                 </button>
                 <Show when={me()?.is_admin}>
                   <button class="nav" classList={{ active: page() === "settings" && (setTab() === "users" || setTab() === "system") }} onClick={() => openSettings("users")}>
-                    <Icon name="users" /> {t("nav.admin")}
+                    <Icon name="users" /> <span>{t("nav.admin")}</span>
                   </button>
                 </Show>
                 <button class="nav" classList={{ active: page() === "settings" && !["users", "system"].includes(setTab()) }} onClick={() => openSettings("profile")}>
-                  <Icon name="settings" /> {t("nav.settings")}
+                  <Icon name="settings" /> <span>{t("nav.settings")}</span>
                 </button>
               </nav>
               <Show when={!pub() && bookmarks().length}>

@@ -1,5 +1,5 @@
 import { For, Show, createResource, createSignal } from "solid-js";
-import { api, isTauri, type Me } from "./api";
+import { api, isMobileApp, isTauri, type Me } from "./api";
 import { Avatar, squareAvatar } from "./avatar";
 import { fmtSize } from "./format";
 import { fmtNum, t } from "./i18n";
@@ -34,7 +34,7 @@ export default function Settings(props: {
   onError: (m: string) => void;
   onOpen: (folder: string) => void;
 }) {
-  const tabs = () => TABS.filter((t) => (!t.admin || props.me.is_admin) && (!t.desktop || isTauri()));
+  const tabs = () => TABS.filter((t) => (!t.admin || props.me.is_admin) && (!t.desktop || (isTauri() && !isMobileApp())));
   return (
     <div class="settings">
       <nav class="set-nav">
@@ -76,7 +76,7 @@ export default function Settings(props: {
         <Show when={props.tab === "tts"}>
           <TtsAutoPanel onOpen={props.onOpen} onError={props.onError} />
         </Show>
-        <Show when={props.tab === "sync" && isTauri()}>
+        <Show when={props.tab === "sync" && isTauri() && !isMobileApp()}>
           <FolderSyncPanel onOpen={props.onOpen} />
         </Show>
         <Show when={props.tab === "users" && props.me.is_admin}>

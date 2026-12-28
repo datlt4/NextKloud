@@ -5,6 +5,11 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && !!(window as any).__TAURI_INTERNALS__;
 }
 
+/** App Tauri trên điện thoại (Android/iOS): không có đồng bộ thư mục. */
+export function isMobileApp(): boolean {
+  return isTauri() && /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+}
+
 export function isSelfHostedWeb(): boolean {
   // Web serve từ chính backend -> cùng origin, khỏi nhập tay.
   // App Tauri (kể cả URL tauri.localhost bắt đầu bằng http) luôn cần nhập server tay.
