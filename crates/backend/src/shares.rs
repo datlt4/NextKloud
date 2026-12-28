@@ -68,6 +68,17 @@ pub async fn resolve(db: &PgPool, me: Uuid, owner: Option<Uuid>, path: &str, nee
     }
 }
 
+/// Gốc các share còn hạn của owner `o` dành cho `me` (để lọc mục lục vault chỉ trong vùng được chia sẻ).
+pub async fn granted_roots(db: &PgPool, me: Uuid, o: Uuid) -> Result<Vec<String>, AppError> {
+    let r: Vec<(String,)> = sqlx::query_as("SELECT path FROM shares WHERE owner = $1 AND target_user = $2 AND (expires_at IS NULL OR expires_at > $3)")
+        .bind(o)
+        .bind(me)
+        .bind(now())
+        .fetch_all(db)
+        .await?;
+    Ok(r.into_iter().map(|x| x.0).collect())
+}
+
 /// Share còn hạn cho `me` phủ path `p` (đã clean) của owner; ưu tiên share có quyền sửa.
 async fn grant(db: &PgPool, me: Uuid, o: Uuid, p: &str) -> Result<Option<ShareRow>, AppError> {
     // vùng hệ thống (.nextkloud: Bí mật, thumbnail cache...) không bao giờ lộ cho người khác

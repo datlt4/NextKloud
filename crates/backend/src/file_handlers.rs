@@ -75,12 +75,31 @@ pub struct PathQuery {
     pub path: String,
 }
 
+#[derive(Deserialize)]
+pub struct OutlineQuery {
+    pub path: String,
+    #[serde(default)]
+    pub owner: Option<uuid::Uuid>,
+}
+
 pub async fn vault_outline(
     State(s): State<AppState>,
     user: AuthUser,
-    Query(q): Query<PathQuery>,
+    Query(q): Query<OutlineQuery>,
 ) -> Result<Json<Option<crate::fulltext::Outline>>, AppError> {
-    Ok(Json(crate::fulltext::outline(&s.db, user.id, &clean_path(&q.path)?).await?))
+    let path = clean_path(&q.path)?;
+    let oid = crate::shares::resolve(&s.db, user.id, q.owner, &path, false).await?;
+    let mut out = crate::fulltext::outline(&s.db, oid, &path).await?;
+    if oid != user.id {
+        // chỉ lộ file nằm trong vùng được chia sẻ
+        let roots = crate::shares::granted_roots(&s.db, user.id, oid).await?;
+        let ok = |p: &String| roots.iter().any(|r| p == r || p.starts_with(&format!("{r}/")));
+        if let Some(o) = out.as_mut() {
+            o.files.retain(|f| ok(&f.path));
+            o.assets.retain(ok);
+        }
+    }
+    Ok(Json(out))
 }
 
 /// File nào nhắc tới file này qua [[wikilink]].

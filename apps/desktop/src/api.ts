@@ -765,7 +765,7 @@ export const api = {
   /** Mục lục cả vault Obsidian chứa file (null nếu không thuộc vault nào). */
   async vaultOutline(path: string) {
     if (isSecret(path)) return null;
-    return (await req(`/api/vault/outline?path=${encodeURIComponent(path)}`)).json() as Promise<VaultOutline | null>;
+    return (await req(`/api/vault/outline?path=${encodeURIComponent(path)}${ownQ(path, "&")}`)).json() as Promise<VaultOutline | null>;
   },
   /** File nào nhắc tới file này qua [[wikilink]]. */
   async backlinks(path: string) {
