@@ -392,9 +392,10 @@ export const api = {
     return hits.map((h) => ({ ...h, is_dir: false }));
   },
   /** Tìm theo tên trên toàn bộ file. */
-  async search(q: string) {
+  /** near: đường dẫn file đang xem; nếu thuộc vùng chia sẻ thì tìm trong vùng của chủ. */
+  async search(q: string, near?: string) {
     if (pub) return (await req(pubUrl("search", { q }))).json() as Promise<Entry[]>;
-    const r = await req(`/api/search?q=${encodeURIComponent(q)}&limit=300`);
+    const r = await req(`/api/search?q=${encodeURIComponent(q)}&limit=300${ownQ(near ?? "", "&")}`);
     return r.json() as Promise<Entry[]>;
   },
   // --- admin ---

@@ -317,7 +317,7 @@ async function resolveTarget(mdPath: string, raw: string, idx?: ImgIndex | null)
   }
   // chỉ có tên file: tìm theo tên, ưu tiên file gần note nhất
   const name = clean.split("/").pop()!;
-  const hit = (await api.search(name)).filter((e) => !e.is_dir && e.name === name);
+  const hit = (await api.search(name, mdPath)).filter((e) => !e.is_dir && e.name === name);
   hit.sort((x, y) => dirDist(dir, x.path) - dirDist(dir, y.path) || x.path.length - y.path.length);
   return hit.length ? hit[0].path : null;
 }

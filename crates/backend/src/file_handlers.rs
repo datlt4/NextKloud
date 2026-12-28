@@ -55,6 +55,9 @@ pub async fn list_files(
 pub struct SearchQuery {
     pub q: String,
     pub limit: Option<i64>,
+    /// tìm trong vùng người khác chia sẻ
+    #[serde(default)]
+    pub owner: Option<uuid::Uuid>,
 }
 
 /// Tìm theo nội dung file .md/.txt, kèm đoạn trích quanh chỗ khớp.
@@ -120,7 +123,16 @@ pub async fn search_files(
     if term.is_empty() {
         return Ok(Json(vec![]));
     }
-    Ok(Json(index::search(&s.db, user.id, term, q.limit.unwrap_or(200).clamp(1, 1000)).await?))
+    let limit = q.limit.unwrap_or(200).clamp(1, 1000);
+    let Some(o) = q.owner.filter(|o| *o != user.id) else {
+        return Ok(Json(index::search(&s.db, user.id, term, limit).await?));
+    };
+    // người khác: chỉ trả kết quả nằm trong các share dành cho mình
+    let mut rows = Vec::new();
+    for r in crate::shares::granted_roots(&s.db, user.id, o).await? {
+        rows.extend(index::search_under(&s.db, o, &r, term, limit).await?);
+    }
+    Ok(Json(rows))
 }
 
 #[derive(Deserialize)]
